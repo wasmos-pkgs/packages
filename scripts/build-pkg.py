@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import gzip
 import hashlib
+import importlib.util
 import io
 import json
 import os
@@ -21,6 +22,14 @@ SCRIPTS_DIR = REPO_ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS_DIR))
 import oci  # noqa: E402
 import toml_loader as tomllib  # noqa: E402
+
+
+def _load_fetch_toolchain():
+    spec = importlib.util.spec_from_file_location("fetch_toolchain", SCRIPTS_DIR / "fetch-toolchain.py")
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
 
 def sha256_file(path: pathlib.Path) -> str:
@@ -75,26 +84,96 @@ def install_build_deps(
     build_deps: list[str],
     sysroot: pathlib.Path,
     org: str,
+    abi_major: int,
     local_dist: pathlib.Path | None,
-) -> None:
+) -> dict[str, str]:
+    """Install `build_deps` into `sysroot`, always verified by digest and ABI major version."""
+    used_digests: dict[str, str] = {}
+    cached_index: dict[str, dict[str, object]] | None = None
+
     for dep in build_deps:
         dep_toml = REPO_ROOT / "packages" / dep / "pkg.toml"
         dep_cfg = tomllib.loads(dep_toml.read_text(encoding="utf-8"))["package"]
+        assert isinstance(dep_cfg, dict)
         full_ver = f"{dep_cfg['version']}-r{dep_cfg.get('rev', 0)}"
+        abi_tag = f"v{abi_major}-{full_ver}"
 
-        # Prefer locally built artifact from an earlier wave in the same CI run (e.g. PR builds).
+        # Prefer locally built artifact from an earlier wave in the same CI run (verified against .artifact.json).
         local_archive = (
-            local_dist / f"{dep}-{full_ver}.tar.gz" if local_dist is not None else None
+            local_dist / f"{dep}-{abi_tag}.tar.gz" if local_dist is not None else None
         )
+        local_meta = local_dist / f"{dep}.artifact.json" if local_dist is not None else None
         if local_archive and local_archive.is_file():
-            print(f"Installing build_dep '{dep}' from local artifact {local_archive}", flush=True)
+            actual_layer = f"sha256:{sha256_file(local_archive)}"
+            if local_meta and local_meta.is_file():
+                art = json.loads(local_meta.read_text(encoding="utf-8"))
+                art_abi = int(art.get("abi", 0))
+                if art_abi != abi_major:
+                    raise SystemExit(
+                        f"ABI mismatch for local build_dep '{dep}': artifact is ABI v{art_abi}, expected v{abi_major}"
+                    )
+                expected_layer = str(art.get("layer_digest", ""))
+                if expected_layer and actual_layer != expected_layer:
+                    raise SystemExit(
+                        f"SHA-256 mismatch for local build_dep '{dep}': expected {expected_layer}, got {actual_layer}"
+                    )
+                used_digests[dep] = str(art.get("manifest_digest") or actual_layer)
+            else:
+                used_digests[dep] = actual_layer
+            print(
+                f"Installing build_dep '{dep}' from local artifact {local_archive.name} ({actual_layer[:19]}...)",
+                flush=True,
+            )
             subprocess.run(
                 ["tar", "-xzf", str(local_archive), "-C", str(sysroot), "--strip-components=1", "usr"],
                 check=True,
             )
-        else:
-            print(f"Pulling build_dep '{dep}' ({org}/{dep}:{full_ver}) into {sysroot}", flush=True)
-            oci.pull_oci_archive(f"{org}/{dep}", full_ver, sysroot, strip_usr=True)
+            continue
+
+        # Otherwise pull by immutable digest resolved from `ghcr.io/<org>/index:v<abi_major>` (never `:latest`).
+        if cached_index is None:
+            idx = oci.fetch_index(org, abi_major)
+            pkgs = idx.get("packages", [])
+            assert isinstance(pkgs, list)
+            cached_index = {str(e["name"]): e for e in pkgs if isinstance(e, dict) and "name" in e}
+
+        entry = cached_index.get(dep)
+        if not entry:
+            raise SystemExit(
+                f"build_dep '{dep}' not found in ABI v{abi_major} package index ({org}/index:v{abi_major})"
+            )
+        entry_abi = int(entry.get("abi", 0))
+        if entry_abi != abi_major:
+            raise SystemExit(
+                f"ABI mismatch for build_dep '{dep}': index entry is ABI v{entry_abi}, expected v{abi_major}"
+            )
+        if str(entry.get("full_version", "")) != full_ver:
+            raise SystemExit(
+                f"Version mismatch for build_dep '{dep}': pkg.toml expects {full_ver}, "
+                f"index:v{abi_major} has {entry.get('full_version')!r} (rebuild '{dep}' first)"
+            )
+        manifest_digest = str(entry.get("manifest_digest", ""))
+        layer_digest = str(entry.get("layer_digest", ""))
+        if not manifest_digest.startswith("sha256:"):
+            raise SystemExit(
+                f"build_dep '{dep}' in index:v{abi_major} is missing a pinned sha256 manifest_digest"
+            )
+        print(
+            f"Pulling build_dep '{dep}' ({org}/{dep}@{manifest_digest[:19]}..., ABI v{abi_major}) into {sysroot}",
+            flush=True,
+        )
+        oci.pull_oci_archive(
+            f"{org}/{dep}",
+            manifest_digest,
+            sysroot,
+            strip_usr=True,
+            expected_abi=abi_major,
+            expected_manifest_digest=manifest_digest,
+            expected_layer_digest=layer_digest or None,
+        )
+        used_digests[dep] = manifest_digest
+
+    return used_digests
 
 
 def verify_outputs(pkg: dict[str, object], destdir: pathlib.Path) -> list[str]:
@@ -140,7 +219,7 @@ def create_reproducible_tgz(destdir: pathlib.Path, out_tgz: pathlib.Path) -> Non
                     tf.addfile(ti, f)
             else:
                 tf.addfile(ti)
-    with gzip.GzipFile(filename="", mode="wb", fileobj=out_tgz.open("wb"), mtime=0) as gz:
+    with out_tgz.open("wb") as raw_out, gzip.GzipFile(filename="", mode="wb", fileobj=raw_out, mtime=0) as gz:
         gz.write(raw.getvalue())
 
 
@@ -156,6 +235,11 @@ def main() -> None:
     parser.add_argument("--push", action="store_true", help="Push built OCI package to GHCR")
     args = parser.parse_args()
 
+    fetch_tc = _load_fetch_toolchain()
+    manifest_path = REPO_ROOT / "toolchain.toml"
+    abi_major = int(fetch_tc.get_abi_major(manifest_path))
+    toolchain_digest = str(fetch_tc.get_toolchain_digest(manifest_path))
+
     pkg_dir = REPO_ROOT / "packages" / args.package
     toml_path = pkg_dir / "pkg.toml"
     build_script = pkg_dir / "build.py"
@@ -165,11 +249,19 @@ def main() -> None:
     data = tomllib.loads(toml_path.read_text(encoding="utf-8"))
     pkg = data["package"]
     src_cfg = data["source"]
+    assert isinstance(pkg, dict) and isinstance(src_cfg, dict)
+
+    min_abi = int(pkg.get("min_abi", 1))
+    if min_abi > abi_major:
+        raise SystemExit(
+            f"Package '{pkg['name']}' requires ABI >= v{min_abi}, but toolchain.toml is ABI v{abi_major}"
+        )
 
     name = str(pkg["name"])
     version = str(pkg["version"])
     rev = int(pkg.get("rev", 0))
     full_ver = f"{version}-r{rev}"
+    abi_tag = f"v{abi_major}-{full_ver}"
 
     toolchain = args.toolchain.resolve()
     sysroot = toolchain / "sysroot"
@@ -186,10 +278,12 @@ def main() -> None:
     build_dir.mkdir(parents=True, exist_ok=True)
     destdir.mkdir(parents=True, exist_ok=True)
 
-    install_build_deps(pkg.get("build_deps", []), sysroot, args.org, args.deps_dir)
+    build_deps = [str(d) for d in pkg.get("build_deps", [])]  # type: ignore[union-attr]
+    build_deps_digests = install_build_deps(build_deps, sysroot, args.org, abi_major, args.deps_dir)
     fetch_source(name, src_cfg, src_dir, cache_dir)
 
     env = os.environ.copy()
+    env["WASMOS_ABI_MAJOR"] = str(abi_major)
     env["WASMOS_TOOLCHAIN"] = str(toolchain)
     env["WASMOS_SYSROOT"] = str(sysroot)
     env["WASMOS_SRC"] = str(src_dir)
@@ -197,34 +291,40 @@ def main() -> None:
     env["WASMOS_DESTDIR"] = str(destdir)
     env["WASMOS_JOBS"] = str(args.jobs)
 
-    print(f"=== Building {name} {full_ver} ===", flush=True)
+    print(f"=== Building {name} {abi_tag} (ABI v{abi_major}) ===", flush=True)
     subprocess.run([sys.executable, str(build_script)], env=env, check=True)
 
     files = verify_outputs(pkg, destdir)
     meta = {
         "name": name,
+        "abi": abi_major,
         "version": version,
         "rev": rev,
         "full_version": full_ver,
+        "tag": abi_tag,
         "kind": pkg.get("kind", "runtime"),
         "description": pkg.get("description", ""),
         "license": pkg.get("license", ""),
         "homepage": pkg.get("homepage", ""),
-        "build_deps": pkg.get("build_deps", []),
+        "build_deps": build_deps,
         "runtime_deps": pkg.get("runtime_deps", []),
+        "toolchain_digest": toolchain_digest,
         "files": files,
     }
     meta_path = destdir / "usr/share/wasmos-pkg" / f"{name}.json"
     meta_path.parent.mkdir(parents=True, exist_ok=True)
     meta_path.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
 
-    out_tgz = args.dist_dir.resolve() / f"{name}-{full_ver}.tar.gz"
+    dist_dir = args.dist_dir.resolve()
+    out_tgz = dist_dir / f"{name}-{abi_tag}.tar.gz"
     create_reproducible_tgz(destdir, out_tgz)
-    print(f"Packaged {name} {full_ver} -> {out_tgz} ({out_tgz.stat().st_size} bytes)", flush=True)
+    layer_digest = f"sha256:{sha256_file(out_tgz)}"
+    print(f"Packaged {name} {abi_tag} -> {out_tgz} ({out_tgz.stat().st_size} bytes, {layer_digest[:19]}...)", flush=True)
 
+    manifest_digest = ""
     if args.push:
-        tags = [full_ver, version, "latest"]
-        oci.push_oci_archive(
+        tags = [abi_tag, f"v{abi_major}-{version}"]
+        manifest_digest = oci.push_oci_archive(
             f"{args.org}/{name}",
             tags,
             out_tgz,
@@ -234,10 +334,29 @@ def main() -> None:
                 "org.opencontainers.image.version": full_ver,
                 "org.opencontainers.image.description": str(pkg.get("description", "")),
                 "org.opencontainers.image.licenses": str(pkg.get("license", "")),
+                oci.ABI_LABEL_KEY: str(abi_major),
                 "org.wasmos.pkg.name": name,
+                "org.wasmos.pkg.version": full_ver,
                 "org.wasmos.pkg.kind": str(pkg.get("kind", "runtime")),
+                "org.wasmos.toolchain.digest": toolchain_digest,
             },
         )
+
+    artifact_record = {
+        "name": name,
+        "abi": abi_major,
+        "version": version,
+        "rev": rev,
+        "full_version": full_ver,
+        "tag": abi_tag,
+        "archive": out_tgz.name,
+        "layer_digest": layer_digest,
+        "manifest_digest": manifest_digest,
+        "toolchain_digest": toolchain_digest,
+        "build_deps_digests": build_deps_digests,
+    }
+    artifact_path = dist_dir / f"{name}.artifact.json"
+    artifact_path.write_text(json.dumps(artifact_record, indent=2) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

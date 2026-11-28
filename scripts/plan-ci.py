@@ -3,15 +3,17 @@
 
 Detects:
   - `wave1..wave4`: changed packages under `packages/<name>/**` expanded transitively across
-    static-linking `build_deps`, grouped into parallel DAG waves.
-  - Changes to `toolchain.toml` or core build scripts (`scripts/{build-pkg,fetch-toolchain,cargo-wasmos,oci,toml_loader}.py`)
-    rebuild all packages.
+    `build_deps`, grouped into parallel DAG waves.
+  - Changes to `toolchain.toml` (ABI major version, toolchain tags, or pinned digests) or
+    core build scripts (`scripts/{build-pkg,fetch-toolchain,cargo-wasmos,oci,toml_loader}.py`)
+    rebuild every package eligible for the active ABI in dependency order.
 """
 
 from __future__ import annotations
 
 import argparse
 from collections import defaultdict, deque
+import importlib.util
 import json
 import os
 import pathlib
@@ -19,7 +21,8 @@ import subprocess
 import sys
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(REPO_ROOT / "scripts"))
+SCRIPTS_DIR = REPO_ROOT / "scripts"
+sys.path.insert(0, str(SCRIPTS_DIR))
 import toml_loader as tomllib  # noqa: E402
 
 PACKAGES_DIR = REPO_ROOT / "packages"
@@ -35,23 +38,34 @@ GLOBAL_REBUILD_FILES = {
 }
 
 
-def load_packages() -> dict[str, dict[str, object]]:
+def _load_fetch_toolchain():
+    spec = importlib.util.spec_from_file_location("fetch_toolchain", SCRIPTS_DIR / "fetch-toolchain.py")
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def load_packages(abi_major: int | None = None) -> dict[str, dict[str, object]]:
     pkgs: dict[str, dict[str, object]] = {}
     for toml_path in sorted(PACKAGES_DIR.glob("*/pkg.toml")):
         data = tomllib.loads(toml_path.read_text(encoding="utf-8"))
         pkg = data["package"]
-        name = pkg["name"]
+        assert isinstance(pkg, dict)
+        name = str(pkg["name"])
         if name != toml_path.parent.name:
             raise SystemExit(
                 f"Package name mismatch: {toml_path} declares '{name}', dir is '{toml_path.parent.name}'"
             )
+        if abi_major is not None and int(pkg.get("min_abi", 1)) > abi_major:
+            continue
         pkgs[name] = pkg
     return pkgs
 
 
 def changed_files(base: str, head: str) -> list[str]:
     if not base or set(base) == {"0"}:
-        return [f"packages/{p.parent.name}/pkg.toml" for p in PACKAGES_DIR.glob("*/pkg.toml")]
+        return ["toolchain.toml"]
     out = subprocess.check_output(
         ["git", "diff", "--name-only", f"{base}...{head}"],
         cwd=REPO_ROOT,
@@ -66,10 +80,10 @@ def compute_waves(all_pkgs: dict[str, dict[str, object]], seeds: set[str]) -> li
 
     dependents: dict[str, set[str]] = defaultdict(set)
     for name, pkg in all_pkgs.items():
-        for dep in pkg.get("build_deps", []):
+        for dep in pkg.get("build_deps", []):  # type: ignore[union-attr]
             if dep not in all_pkgs:
                 raise SystemExit(f"Package '{name}' depends on unknown package '{dep}'")
-            dependents[dep].add(name)
+            dependents[str(dep)].add(name)
 
     selected: set[str] = set()
     q = deque(sorted(seeds))
@@ -84,7 +98,7 @@ def compute_waves(all_pkgs: dict[str, dict[str, object]], seeds: set[str]) -> li
 
     indeg: dict[str, int] = {}
     for name in selected:
-        deps = [d for d in all_pkgs[name].get("build_deps", []) if d in selected]
+        deps = [d for d in all_pkgs[name].get("build_deps", []) if d in selected]  # type: ignore[union-attr]
         indeg[name] = len(deps)
 
     waves: list[list[str]] = []
@@ -110,10 +124,14 @@ def main() -> None:
     parser.add_argument("--base", default="", help="Base git SHA for diff")
     parser.add_argument("--head", default="HEAD", help="Head git SHA for diff")
     parser.add_argument("--packages", default="", help="Explicit comma-separated package names, 'all', or ''")
+    parser.add_argument("--abi", type=int, default=None, help="Override ABI major version (defaults to toolchain.toml)")
     parser.add_argument("--github-output", type=pathlib.Path, default=None)
     args = parser.parse_args()
 
-    all_pkgs = load_packages()
+    fetch_tc = _load_fetch_toolchain()
+    abi_major = args.abi if args.abi is not None else int(fetch_tc.get_abi_major(REPO_ROOT / "toolchain.toml"))
+    all_pkgs = load_packages(abi_major=abi_major)
+    all_pkgs_unfiltered = load_packages(abi_major=None)
     seeds: set[str] = set()
 
     explicit = args.packages.strip()
@@ -125,8 +143,13 @@ def main() -> None:
                 name = item.strip()
                 if not name:
                     continue
-                if name not in all_pkgs:
+                if name not in all_pkgs_unfiltered:
                     raise SystemExit(f"Unknown package requested: '{name}'")
+                if name not in all_pkgs:
+                    req_abi = all_pkgs_unfiltered[name].get("min_abi", 1)
+                    raise SystemExit(
+                        f"Package '{name}' requires ABI >= v{req_abi}, but toolchain.toml is ABI v{abi_major}"
+                    )
                 seeds.add(name)
     else:
         files = changed_files(args.base, args.head)
@@ -145,6 +168,7 @@ def main() -> None:
 
     waves = compute_waves(all_pkgs, seeds)
     result = {
+        "abi_major": abi_major,
         "has_package_changes": bool(waves),
         "has_changes": bool(waves),
         "total_packages": sum(len(w) for w in waves),
@@ -157,6 +181,7 @@ def main() -> None:
     )
     if gh_out:
         with gh_out.open("a", encoding="utf-8") as f:
+            f.write(f"abi_major={abi_major}\n")
             f.write(f"has_package_changes={'true' if waves else 'false'}\n")
             f.write(f"has_changes={'true' if waves else 'false'}\n")
             for idx in range(MAX_WAVES):

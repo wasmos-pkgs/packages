@@ -2,6 +2,7 @@
 name = "clang"
 version = "21.1.8"
 rev = 0
+min_abi = 2
 kind = "runtime"
 description = "Self-hosted LLVM/Clang 21.1.8 C/C++20 compiler, wasm-ld linker, and binutils for wasm64-submilli-linux-musl"
 license = "Apache-2.0 WITH LLVM-exception"

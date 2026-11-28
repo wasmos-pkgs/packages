@@ -15,7 +15,7 @@ on:
         type: string
         default: "all"
       publish:
-        description: "Push built artifacts and package index to GHCR"
+        description: "Push built ABI-versioned artifacts and package index to GHCR"
         type: boolean
         default: true
 
@@ -34,6 +34,7 @@ jobs:
   plan:
     runs-on: ubuntu-latest
     outputs:
+      abi_major: ${{ steps.plan.outputs.abi_major }}
       has_package_changes: ${{ steps.plan.outputs.has_package_changes }}
       has_changes: ${{ steps.plan.outputs.has_changes }}
       wave1: ${{ steps.plan.outputs.wave1 }}
@@ -45,6 +46,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
+      - name: Run pipeline unit tests
+        run: python3 -m unittest discover -s tests -p "test_*.py" -v
 
       - id: mode
         run: |
@@ -92,12 +96,12 @@ jobs:
           path: /tmp/tc-cache
           key: wasmos-toolchain-linux-amd64-${{ hashFiles('toolchain.toml') }}
 
-      - name: Prepare toolchain from wasmos-pkgs/toolchain releases
+      - name: Prepare digest-pinned toolchain from wasmos-pkgs/toolchain releases
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python3 scripts/fetch-toolchain.py --dest /tmp/wasmos-toolchain --cache-dir /tmp/tc-cache
 
-      - name: Build ${{ matrix.package }}
+      - name: Build ${{ matrix.package }} (ABI v${{ needs.plan.outputs.abi_major }})
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GHCR_USER: ${{ github.actor }}
@@ -111,12 +115,13 @@ jobs:
             --dist-dir dist \
             $PUSH_FLAG
 
-      - name: Upload wave1 artifact for downstream waves
-        if: needs.plan.outputs.wave2 != '[]' && needs.plan.outputs.should_push != 'true'
+      - name: Upload wave1 artifact and digest metadata
         uses: actions/upload-artifact@v4
         with:
           name: wave1-${{ matrix.package }}
-          path: dist/*.tar.gz
+          path: |
+            dist/*.tar.gz
+            dist/*.artifact.json
           retention-days: 1
 
   wave2:
@@ -141,20 +146,20 @@ jobs:
           path: /tmp/tc-cache
           key: wasmos-toolchain-linux-amd64-${{ hashFiles('toolchain.toml') }}
 
-      - name: Prepare toolchain from wasmos-pkgs/toolchain releases
+      - name: Prepare digest-pinned toolchain from wasmos-pkgs/toolchain releases
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python3 scripts/fetch-toolchain.py --dest /tmp/wasmos-toolchain --cache-dir /tmp/tc-cache
 
-      - name: Download wave1 artifacts (PR dry-run)
-        if: needs.plan.outputs.should_push != 'true' && needs.wave1.result == 'success'
+      - name: Download wave1 artifacts
+        if: needs.wave1.result == 'success'
         uses: actions/download-artifact@v4
         with:
           pattern: wave1-*
           path: deps-dist
           merge-multiple: true
 
-      - name: Build ${{ matrix.package }}
+      - name: Build ${{ matrix.package }} (ABI v${{ needs.plan.outputs.abi_major }})
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GHCR_USER: ${{ github.actor }}
@@ -163,7 +168,8 @@ jobs:
           DEPS_FLAG=""
           if [[ "${{ needs.plan.outputs.should_push }}" == "true" ]]; then
             PUSH_FLAG="--push"
-          elif [[ -d deps-dist ]]; then
+          fi
+          if [[ -d deps-dist ]]; then
             DEPS_FLAG="--deps-dir deps-dist"
           fi
           python3 scripts/build-pkg.py "${{ matrix.package }}" \
@@ -172,12 +178,13 @@ jobs:
             $DEPS_FLAG \
             $PUSH_FLAG
 
-      - name: Upload wave2 artifact for downstream waves
-        if: needs.plan.outputs.wave3 != '[]' && needs.plan.outputs.should_push != 'true'
+      - name: Upload wave2 artifact and digest metadata
         uses: actions/upload-artifact@v4
         with:
           name: wave2-${{ matrix.package }}
-          path: dist/*.tar.gz
+          path: |
+            dist/*.tar.gz
+            dist/*.artifact.json
           retention-days: 1
 
   wave3:
@@ -202,20 +209,20 @@ jobs:
           path: /tmp/tc-cache
           key: wasmos-toolchain-linux-amd64-${{ hashFiles('toolchain.toml') }}
 
-      - name: Prepare toolchain from wasmos-pkgs/toolchain releases
+      - name: Prepare digest-pinned toolchain from wasmos-pkgs/toolchain releases
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python3 scripts/fetch-toolchain.py --dest /tmp/wasmos-toolchain --cache-dir /tmp/tc-cache
 
-      - name: Download prior wave artifacts (PR dry-run)
-        if: needs.plan.outputs.should_push != 'true'
+      - name: Download prior wave artifacts
+        if: needs.wave1.result == 'success' || needs.wave2.result == 'success'
         uses: actions/download-artifact@v4
         with:
           pattern: wave*-*
           path: deps-dist
           merge-multiple: true
 
-      - name: Build ${{ matrix.package }}
+      - name: Build ${{ matrix.package }} (ABI v${{ needs.plan.outputs.abi_major }})
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GHCR_USER: ${{ github.actor }}
@@ -224,7 +231,8 @@ jobs:
           DEPS_FLAG=""
           if [[ "${{ needs.plan.outputs.should_push }}" == "true" ]]; then
             PUSH_FLAG="--push"
-          elif [[ -d deps-dist ]]; then
+          fi
+          if [[ -d deps-dist ]]; then
             DEPS_FLAG="--deps-dir deps-dist"
           fi
           python3 scripts/build-pkg.py "${{ matrix.package }}" \
@@ -233,12 +241,13 @@ jobs:
             $DEPS_FLAG \
             $PUSH_FLAG
 
-      - name: Upload wave3 artifact for downstream waves
-        if: needs.plan.outputs.wave4 != '[]' && needs.plan.outputs.should_push != 'true'
+      - name: Upload wave3 artifact and digest metadata
         uses: actions/upload-artifact@v4
         with:
           name: wave3-${{ matrix.package }}
-          path: dist/*.tar.gz
+          path: |
+            dist/*.tar.gz
+            dist/*.artifact.json
           retention-days: 1
 
   wave4:
@@ -263,20 +272,20 @@ jobs:
           path: /tmp/tc-cache
           key: wasmos-toolchain-linux-amd64-${{ hashFiles('toolchain.toml') }}
 
-      - name: Prepare toolchain from wasmos-pkgs/toolchain releases
+      - name: Prepare digest-pinned toolchain from wasmos-pkgs/toolchain releases
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python3 scripts/fetch-toolchain.py --dest /tmp/wasmos-toolchain --cache-dir /tmp/tc-cache
 
-      - name: Download prior wave artifacts (PR dry-run)
-        if: needs.plan.outputs.should_push != 'true'
+      - name: Download prior wave artifacts
+        if: needs.wave1.result == 'success' || needs.wave2.result == 'success' || needs.wave3.result == 'success'
         uses: actions/download-artifact@v4
         with:
           pattern: wave*-*
           path: deps-dist
           merge-multiple: true
 
-      - name: Build ${{ matrix.package }}
+      - name: Build ${{ matrix.package }} (ABI v${{ needs.plan.outputs.abi_major }})
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GHCR_USER: ${{ github.actor }}
@@ -285,7 +294,8 @@ jobs:
           DEPS_FLAG=""
           if [[ "${{ needs.plan.outputs.should_push }}" == "true" ]]; then
             PUSH_FLAG="--push"
-          elif [[ -d deps-dist ]]; then
+          fi
+          if [[ -d deps-dist ]]; then
             DEPS_FLAG="--deps-dir deps-dist"
           fi
           python3 scripts/build-pkg.py "${{ matrix.package }}" \
@@ -293,6 +303,13 @@ jobs:
             --dist-dir dist \
             $DEPS_FLAG \
             $PUSH_FLAG
+
+      - name: Upload wave4 digest metadata
+        uses: actions/upload-artifact@v4
+        with:
+          name: wave4-${{ matrix.package }}
+          path: dist/*.artifact.json
+          retention-days: 1
 
   publish-index:
     needs: [plan, wave1, wave2, wave3, wave4]
@@ -308,9 +325,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Publish package index to GHCR
+      - name: Download built wave artifact metadata
+        uses: actions/download-artifact@v4
+        with:
+          pattern: wave*-*
+          path: all-artifacts
+          merge-multiple: true
+
+      - name: Publish ABI v${{ needs.plan.outputs.abi_major }} package index to GHCR
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GHCR_USER: ${{ github.actor }}
         run: |
-          python3 scripts/oci.py publish-index --org "${{ env.WASMOS_OCI_ORG }}"
+          python3 scripts/oci.py publish-index \
+            --org "${{ env.WASMOS_OCI_ORG }}" \
+            --artifacts-dir all-artifacts

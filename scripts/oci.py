@@ -2,9 +2,12 @@
 """Minimal zero-dependency OCI Distribution v2 client for `ghcr.io/wasmos-pkgs/*`.
 
 Supports:
-  - `push`: Push a `.tar.gz` or `.tar.zst` payload as an OCI v1.1 image to GHCR.
-  - `pull`: Pull and verify an OCI v1.1 image layer from GHCR and extract it.
-  - `publish-index`: Build and push `ghcr.io/wasmos-pkgs/index:latest` from `packages/*/pkg.toml`.
+  - `push`: Push a `.tar.gz` or `.tar.zst` payload as an OCI v1.1 image to GHCR
+    with ABI labels in both image config `Labels` and manifest `annotations`.
+  - `pull`: Pull and verify an OCI v1.1 image layer by immutable digest or tag,
+    enforcing optional manifest/layer digest and `org.wasmos.abi` checks.
+  - `publish-index`: Build and push `ghcr.io/wasmos-pkgs/index:v<abi>` with
+    digest-pinned package entries (no `:latest`).
 """
 
 from __future__ import annotations
@@ -14,6 +17,7 @@ import base64
 import datetime
 import gzip
 import hashlib
+import importlib.util
 import io
 import json
 import os
@@ -31,11 +35,21 @@ import toml_loader as tomllib  # noqa: E402
 REGISTRY = os.environ.get("WASMOS_OCI_REGISTRY", "ghcr.io")
 DEFAULT_ORG = os.environ.get("WASMOS_OCI_ORG", "wasmos-pkgs")
 SOURCE_URL = "https://github.com/wasmos-pkgs/packages"
+ABI_LABEL_KEY = "org.wasmos.abi"
 
 OCI_MANIFEST_MEDIA_TYPE = "application/vnd.oci.image.manifest.v1+json"
 OCI_CONFIG_MEDIA_TYPE = "application/vnd.oci.image.config.v1+json"
 OCI_LAYER_GZIP_MEDIA_TYPE = "application/vnd.oci.image.layer.v1.tar+gzip"
 OCI_LAYER_ZSTD_MEDIA_TYPE = "application/vnd.oci.image.layer.v1.tar+zstd"
+
+
+def _load_fetch_toolchain():
+    script = pathlib.Path(__file__).resolve().parent / "fetch-toolchain.py"
+    spec = importlib.util.spec_from_file_location("fetch_toolchain", script)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
 
 def sha256_file(path: pathlib.Path) -> tuple[str, int]:
@@ -68,7 +82,15 @@ def uncompressed_sha256(path: pathlib.Path) -> str:
     return digest
 
 
+def _scheme() -> str:
+    if REGISTRY == "localhost" or REGISTRY.startswith(("localhost:", "127.0.0.1", "[::1]")):
+        return "http"
+    return "https"
+
+
 def get_bearer_token(repo: str, actions: str) -> str:
+    if _scheme() == "http":
+        return ""
     token_env = os.environ.get("GHCR_TOKEN") or os.environ.get("GITHUB_TOKEN") or ""
     user_env = os.environ.get("GHCR_USER") or os.environ.get("GITHUB_ACTOR") or "wasmos-pkgs"
     query = urllib.parse.urlencode({"service": REGISTRY, "scope": f"repository:{repo}:{actions}"})
@@ -82,7 +104,7 @@ def get_bearer_token(repo: str, actions: str) -> str:
     tok = data.get("token") or data.get("access_token")
     if not tok:
         raise RuntimeError(f"Registry token response missing token: {data}")
-    return tok
+    return str(tok)
 
 
 def api_request(
@@ -94,7 +116,8 @@ def api_request(
     headers: dict[str, str] | None = None,
 ) -> tuple[int, dict[str, str], bytes]:
     req = urllib.request.Request(url, data=data, method=method)
-    req.add_header("Authorization", f"Bearer {token}")
+    if token:
+        req.add_header("Authorization", f"Bearer {token}")
     for k, v in (headers or {}).items():
         req.add_header(k, v)
     try:
@@ -107,7 +130,7 @@ def api_request(
 
 def upload_blob_bytes(repo: str, token: str, payload: bytes) -> tuple[str, int]:
     digest = f"sha256:{hashlib.sha256(payload).hexdigest()}"
-    base = f"https://{REGISTRY}"
+    base = f"{_scheme()}://{REGISTRY}"
     status, _, _ = api_request("HEAD", f"{base}/v2/{repo}/blobs/{digest}", token)
     if status == 200:
         return digest, len(payload)
@@ -136,7 +159,7 @@ def upload_blob_bytes(repo: str, token: str, payload: bytes) -> tuple[str, int]:
 
 def upload_blob_file(repo: str, token: str, path: pathlib.Path) -> tuple[str, int]:
     digest, size = sha256_file(path)
-    base = f"https://{REGISTRY}"
+    base = f"{_scheme()}://{REGISTRY}"
     status, _, _ = api_request("HEAD", f"{base}/v2/{repo}/blobs/{digest}", token)
     if status == 200:
         print(f"Blob {digest[:19]}... already exists on {REGISTRY}", flush=True)
@@ -152,20 +175,11 @@ def upload_blob_file(repo: str, token: str, path: pathlib.Path) -> tuple[str, in
     sep = "&" if "?" in upload_url else "?"
     put_url = f"{upload_url}{sep}digest={urllib.parse.quote(digest, safe=':')}"
 
-    # Stream large files via curl so we don't buffer 100MB+ toolchains in memory.
-    res = subprocess.run(
-        [
-            "curl",
-            "-fsSL",
-            "-X", "PUT",
-            "-H", f"Authorization: Bearer {token}",
-            "-H", "Content-Type: application/octet-stream",
-            "-T", str(path),
-            put_url,
-        ],
-        capture_output=True,
-        text=True,
-    )
+    cmd = ["curl", "-fsSL", "-X", "PUT", "-H", "Content-Type: application/octet-stream"]
+    if token:
+        cmd.extend(["-H", f"Authorization: Bearer {token}"])
+    cmd.extend(["-T", str(path), put_url])
+    res = subprocess.run(cmd, capture_output=True, text=True)
     if res.returncode != 0:
         raise RuntimeError(f"curl blob upload failed: {res.stderr}")
     return digest, size
@@ -179,6 +193,7 @@ def push_oci_archive(
     arch: str = "wasm64",
     os_name: str = "linux",
     annotations: dict[str, str] | None = None,
+    labels: dict[str, str] | None = None,
 ) -> str:
     token = get_bearer_token(repo, "pull,push")
     layer_media = (
@@ -190,25 +205,31 @@ def push_oci_archive(
     layer_digest, layer_size = upload_blob_file(repo, token, archive)
 
     now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    config_doc = {
-        "created": now,
-        "architecture": arch,
-        "os": os_name,
-        "config": {},
-        "rootfs": {
-            "type": "layers",
-            "diff_ids": [diff_id],
-        },
-    }
-    config_bytes = json.dumps(config_doc, separators=(",", ":")).encode("utf-8")
-    config_digest, config_size = upload_blob_bytes(repo, token, config_bytes)
-
     manifest_annotations = {
         "org.opencontainers.image.source": SOURCE_URL,
         "org.opencontainers.image.created": now,
     }
     if annotations:
         manifest_annotations.update(annotations)
+    config_labels = dict(manifest_annotations)
+    if labels:
+        config_labels.update(labels)
+        manifest_annotations.update(labels)
+
+    config_doc = {
+        "created": now,
+        "architecture": arch,
+        "os": os_name,
+        "config": {
+            "Labels": config_labels,
+        },
+        "rootfs": {
+            "type": "layers",
+            "diff_ids": [diff_id],
+        },
+    }
+    config_bytes = json.dumps(config_doc, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    config_digest, config_size = upload_blob_bytes(repo, token, config_bytes)
 
     manifest_doc = {
         "schemaVersion": 2,
@@ -227,10 +248,10 @@ def push_oci_archive(
         ],
         "annotations": manifest_annotations,
     }
-    manifest_bytes = json.dumps(manifest_doc, separators=(",", ":")).encode("utf-8")
+    manifest_bytes = json.dumps(manifest_doc, separators=(",", ":"), sort_keys=True).encode("utf-8")
     manifest_digest = f"sha256:{hashlib.sha256(manifest_bytes).hexdigest()}"
 
-    base = f"https://{REGISTRY}"
+    base = f"{_scheme()}://{REGISTRY}"
     for tag in tags:
         status, _, body = api_request(
             "PUT",
@@ -247,48 +268,113 @@ def push_oci_archive(
     return manifest_digest
 
 
-def pull_oci_archive(repo: str, tag: str, dest: pathlib.Path, *, strip_usr: bool = False) -> None:
+def _verify_manifest_abi(repo: str, ref: str, manifest: dict[str, object], expected_abi: int | None) -> int | None:
+    annotations = manifest.get("annotations")
+    raw_abi = annotations.get(ABI_LABEL_KEY) if isinstance(annotations, dict) else None
+    parsed_abi: int | None = None
+    if raw_abi is not None:
+        try:
+            parsed_abi = int(str(raw_abi).strip())
+        except ValueError as exc:
+            raise RuntimeError(
+                f"Invalid {ABI_LABEL_KEY}={raw_abi!r} in manifest {repo} ({ref})"
+            ) from exc
+    if expected_abi is not None:
+        if parsed_abi is None:
+            if expected_abi > 1:
+                raise RuntimeError(
+                    f"ABI mismatch: {repo} ({ref}) has no {ABI_LABEL_KEY} annotation (legacy ABI v1), expected ABI v{expected_abi}"
+                )
+        elif parsed_abi != expected_abi:
+            raise RuntimeError(
+                f"ABI mismatch: {repo} ({ref}) is ABI v{parsed_abi}, expected ABI v{expected_abi}"
+            )
+    return parsed_abi
+
+
+def resolve_manifest_info(
+    repo: str,
+    ref: str,
+    *,
+    expected_abi: int | None = None,
+) -> dict[str, object]:
+    """Fetch a manifest by tag or digest and return verified digest + layer + ABI metadata."""
     token = get_bearer_token(repo, "pull")
-    base = f"https://{REGISTRY}"
+    base = f"{_scheme()}://{REGISTRY}"
     status, _, body = api_request(
         "GET",
-        f"{base}/v2/{repo}/manifests/{tag}",
+        f"{base}/v2/{repo}/manifests/{ref}",
         token,
         headers={"Accept": f"{OCI_MANIFEST_MEDIA_TYPE}, application/vnd.docker.distribution.manifest.v2+json"},
     )
     if status != 200:
         raise RuntimeError(
-            f"Manifest GET {repo}:{tag} failed ({status}): {body.decode('utf-8', 'replace')}"
+            f"Manifest GET {repo} ({ref}) failed ({status}): {body.decode('utf-8', 'replace')}"
+        )
+    actual_manifest_digest = f"sha256:{hashlib.sha256(body).hexdigest()}"
+    if ref.startswith("sha256:") and actual_manifest_digest != ref:
+        raise RuntimeError(
+            f"Manifest digest mismatch for {repo}@{ref}: got {actual_manifest_digest}"
         )
     manifest = json.loads(body.decode("utf-8"))
     layers = manifest.get("layers", [])
     if not layers:
-        raise RuntimeError(f"Manifest {repo}:{tag} contains no layers")
+        raise RuntimeError(f"Manifest {repo} ({ref}) contains no layers")
+    parsed_abi = _verify_manifest_abi(repo, ref, manifest, expected_abi)
+    return {
+        "manifest_digest": actual_manifest_digest,
+        "layer_digest": str(layers[0]["digest"]),
+        "layers": layers,
+        "annotations": manifest.get("annotations", {}),
+        "abi": parsed_abi,
+        "token": token,
+    }
 
+
+def pull_oci_archive(
+    repo: str,
+    ref: str,
+    dest: pathlib.Path,
+    *,
+    strip_usr: bool = False,
+    expected_abi: int | None = None,
+    expected_manifest_digest: str | None = None,
+    expected_layer_digest: str | None = None,
+) -> tuple[str, str]:
+    info = resolve_manifest_info(repo, ref, expected_abi=expected_abi)
+    manifest_digest = str(info["manifest_digest"])
+    if expected_manifest_digest and manifest_digest != expected_manifest_digest:
+        raise RuntimeError(
+            f"Manifest digest mismatch for {repo} ({ref}): expected {expected_manifest_digest}, got {manifest_digest}"
+        )
+    layers = info["layers"]
+    assert isinstance(layers, list)
+    first_layer_digest = str(info["layer_digest"])
+    if expected_layer_digest and first_layer_digest != expected_layer_digest:
+        raise RuntimeError(
+            f"Layer digest mismatch for {repo} ({ref}): expected {expected_layer_digest}, got {first_layer_digest}"
+        )
+
+    token = str(info["token"])
+    base = f"{_scheme()}://{REGISTRY}"
     dest.mkdir(parents=True, exist_ok=True)
     for layer in layers:
-        digest = layer["digest"]
-        media = layer.get("mediaType", "")
+        digest = str(layer["digest"])
+        media = str(layer.get("mediaType", ""))
         is_zstd = "zstd" in media
         suffix = ".tar.zst" if is_zstd else ".tar.gz"
         tmp_blob = dest / f".oci-layer-{digest.split(':')[-1][:12]}{suffix}"
         try:
-            res = subprocess.run(
-                [
-                    "curl",
-                    "-fsSL",
-                    "-H", f"Authorization: Bearer {token}",
-                    "-o", str(tmp_blob),
-                    f"{base}/v2/{repo}/blobs/{digest}",
-                ],
-                capture_output=True,
-                text=True,
-            )
+            cmd = ["curl", "-fsSL", "-o", str(tmp_blob)]
+            if token:
+                cmd.extend(["-H", f"Authorization: Bearer {token}"])
+            cmd.append(f"{base}/v2/{repo}/blobs/{digest}")
+            res = subprocess.run(cmd, capture_output=True, text=True)
             if res.returncode != 0:
                 raise RuntimeError(f"curl blob download failed: {res.stderr}")
             actual, _ = sha256_file(tmp_blob)
             if actual != digest:
-                raise RuntimeError(f"Digest mismatch for {repo}:{tag}: expected {digest}, got {actual}")
+                raise RuntimeError(f"Digest mismatch for {repo} ({ref}): expected {digest}, got {actual}")
 
             tar_cmd = ["tar"]
             if is_zstd:
@@ -302,37 +388,132 @@ def pull_oci_archive(repo: str, tag: str, dest: pathlib.Path, *, strip_usr: bool
         finally:
             if tmp_blob.exists():
                 tmp_blob.unlink()
-    print(f"Pulled {REGISTRY}/{repo}:{tag} -> {dest}", flush=True)
+    sep = "@" if ref.startswith("sha256:") else ":"
+    print(f"Pulled {REGISTRY}/{repo}{sep}{ref} -> {dest}", flush=True)
+    return manifest_digest, first_layer_digest
 
 
-def cmd_publish_index(repo_root: pathlib.Path, org: str, dry_run: bool) -> None:
+def fetch_index(org: str, abi_major: int) -> dict[str, object]:
+    """Fetch and validate `ghcr.io/<org>/index:v<abi_major>` (never `:latest`)."""
+    repo = f"{org}/index"
+    tag = f"v{abi_major}"
+    info = resolve_manifest_info(repo, tag, expected_abi=abi_major)
+    layer_digest = str(info["layer_digest"])
+    token = str(info["token"])
+    base = f"{_scheme()}://{REGISTRY}"
+    status, _, payload = api_request("GET", f"{base}/v2/{repo}/blobs/{layer_digest}", token)
+    if status != 200:
+        raise RuntimeError(f"Blob GET {repo}@{layer_digest} failed ({status})")
+    actual = f"sha256:{hashlib.sha256(payload).hexdigest()}"
+    if actual != layer_digest:
+        raise RuntimeError(f"Index layer digest mismatch: expected {layer_digest}, got {actual}")
+    with tarfile.open(fileobj=io.BytesIO(payload), mode="r:gz") as tf:
+        for member in tf.getmembers():
+            if member.name.lstrip("./") == "index.json":
+                f = tf.extractfile(member)
+                assert f is not None
+                doc = json.loads(f.read().decode("utf-8"))
+                idx_abi = int(doc.get("abi", 1))
+                if idx_abi != abi_major:
+                    raise RuntimeError(
+                        f"ABI mismatch: {repo}:{tag} index.json declares abi={idx_abi}, expected {abi_major}"
+                    )
+                return doc
+    raise RuntimeError(f"{repo}:{tag} archive did not contain index.json")
+
+
+def _load_local_artifacts(artifacts_dir: pathlib.Path | None, abi_major: int) -> dict[str, dict[str, object]]:
+    found: dict[str, dict[str, object]] = {}
+    if artifacts_dir is None or not artifacts_dir.is_dir():
+        return found
+    for path in sorted(artifacts_dir.rglob("*.artifact.json")):
+        rec = json.loads(path.read_text(encoding="utf-8"))
+        name = str(rec["name"])
+        rec_abi = int(rec.get("abi", 0))
+        if rec_abi != abi_major:
+            raise SystemExit(
+                f"Artifact {path} has abi={rec_abi}, expected abi={abi_major}"
+            )
+        found[name] = rec
+    return found
+
+
+def cmd_publish_index(
+    repo_root: pathlib.Path,
+    org: str,
+    dry_run: bool,
+    artifacts_dir: pathlib.Path | None = None,
+) -> dict[str, object]:
+    fetch_tc = _load_fetch_toolchain()
+    manifest_path = repo_root / "toolchain.toml"
+    abi_major = int(fetch_tc.get_abi_major(manifest_path))
+    toolchain_digest = str(fetch_tc.get_toolchain_digest(manifest_path))
+    rebuilt = _load_local_artifacts(artifacts_dir, abi_major)
+
     pkgs_dir = repo_root / "packages"
     entries: list[dict[str, object]] = []
     for pkg_toml in sorted(pkgs_dir.glob("*/pkg.toml")):
         data = tomllib.loads(pkg_toml.read_text(encoding="utf-8"))
         pkg = data["package"]
-        full_ver = f"{pkg['version']}-r{pkg.get('rev', 0)}"
+        assert isinstance(pkg, dict)
+        min_abi = int(pkg.get("min_abi", 1))
+        if min_abi > abi_major:
+            continue
+
+        name = str(pkg["name"])
+        version = str(pkg["version"])
+        rev = int(pkg.get("rev", 0))
+        full_ver = f"{version}-r{rev}"
+        abi_tag = f"v{abi_major}-{full_ver}"
+
+        manifest_digest = ""
+        layer_digest = ""
+        if name in rebuilt:
+            rec = rebuilt[name]
+            manifest_digest = str(rec.get("manifest_digest", ""))
+            layer_digest = str(rec.get("layer_digest", ""))
+        elif not dry_run:
+            info = resolve_manifest_info(f"{org}/{name}", abi_tag, expected_abi=abi_major)
+            manifest_digest = str(info["manifest_digest"])
+            layer_digest = str(info["layer_digest"])
+
+        if not dry_run and not manifest_digest:
+            raise SystemExit(
+                f"Missing manifest digest for {org}/{name}:{abi_tag} when publishing ABI v{abi_major} index"
+            )
+
+        image_ref = (
+            f"{REGISTRY}/{org}/{name}@{manifest_digest}"
+            if manifest_digest
+            else f"{REGISTRY}/{org}/{name}:{abi_tag}"
+        )
         entries.append(
             {
-                "name": pkg["name"],
-                "version": pkg["version"],
-                "rev": pkg.get("rev", 0),
+                "name": name,
+                "abi": abi_major,
+                "version": version,
+                "rev": rev,
                 "full_version": full_ver,
+                "tag": abi_tag,
                 "kind": pkg.get("kind", "runtime"),
                 "description": pkg.get("description", ""),
                 "license": pkg.get("license", ""),
                 "homepage": pkg.get("homepage", ""),
                 "build_deps": pkg.get("build_deps", []),
                 "runtime_deps": pkg.get("runtime_deps", []),
-                "image": f"{REGISTRY}/{org}/{pkg['name']}:{full_ver}",
+                "image": image_ref,
+                "manifest_digest": manifest_digest,
+                "layer_digest": layer_digest,
             }
         )
 
-    index_doc = {
-        "schema": 1,
+    index_doc: dict[str, object] = {
+        "schema": 2,
+        "abi": abi_major,
         "arch": "wasm64",
         "os": "linux",
         "triple": "wasm64-submilli-linux-musl",
+        "toolchain_digest": toolchain_digest,
         "generated_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "packages": entries,
     }
@@ -340,7 +521,7 @@ def cmd_publish_index(repo_root: pathlib.Path, org: str, dry_run: bool) -> None:
 
     dist_dir = repo_root / "dist"
     dist_dir.mkdir(parents=True, exist_ok=True)
-    out_tgz = dist_dir / "index.tar.gz"
+    out_tgz = dist_dir / f"index-v{abi_major}.tar.gz"
     raw = io.BytesIO()
     with tarfile.open(fileobj=raw, mode="w") as tf:
         ti = tarfile.TarInfo(name="index.json")
@@ -348,17 +529,22 @@ def cmd_publish_index(repo_root: pathlib.Path, org: str, dry_run: bool) -> None:
         ti.mode = 0o644
         ti.mtime = 1_700_000_000
         tf.addfile(ti, io.BytesIO(index_bytes))
-    with gzip.GzipFile(filename="", mode="wb", fileobj=out_tgz.open("wb"), mtime=0) as gz:
+    with out_tgz.open("wb") as raw_out, gzip.GzipFile(filename="", mode="wb", fileobj=raw_out, mtime=0) as gz:
         gz.write(raw.getvalue())
 
-    print(f"Generated index ({len(entries)} packages) -> {out_tgz}", flush=True)
+    print(f"Generated ABI v{abi_major} index ({len(entries)} packages) -> {out_tgz}", flush=True)
     if not dry_run:
         push_oci_archive(
             f"{org}/index",
-            ["latest"],
+            [f"v{abi_major}"],
             out_tgz,
-            annotations={"org.opencontainers.image.description": "wasmos-pkgs package index"},
+            annotations={
+                "org.opencontainers.image.description": f"wasmos-pkgs ABI v{abi_major} package index",
+                ABI_LABEL_KEY: str(abi_major),
+                "org.wasmos.toolchain.digest": toolchain_digest,
+            },
         )
+    return index_doc
 
 
 def main() -> None:
@@ -375,12 +561,14 @@ def main() -> None:
 
     p_pull = sub.add_parser("pull")
     p_pull.add_argument("--repo", required=True)
-    p_pull.add_argument("--tag", required=True)
+    p_pull.add_argument("--tag", required=True, help="Tag or sha256:... manifest digest")
     p_pull.add_argument("--dest", type=pathlib.Path, required=True)
     p_pull.add_argument("--strip-usr", action="store_true")
+    p_pull.add_argument("--abi", type=int, default=None)
 
     p_idx = sub.add_parser("publish-index")
     p_idx.add_argument("--org", default=DEFAULT_ORG)
+    p_idx.add_argument("--artifacts-dir", type=pathlib.Path, default=None)
     p_idx.add_argument("--dry-run", action="store_true")
 
     args = parser.parse_args()
@@ -398,9 +586,14 @@ def main() -> None:
             annotations=ann,
         )
     elif args.cmd == "pull":
-        pull_oci_archive(args.repo, args.tag, args.dest, strip_usr=args.strip_usr)
+        pull_oci_archive(args.repo, args.tag, args.dest, strip_usr=args.strip_usr, expected_abi=args.abi)
     elif args.cmd == "publish-index":
-        cmd_publish_index(pathlib.Path(__file__).resolve().parents[1], args.org, args.dry_run)
+        cmd_publish_index(
+            pathlib.Path(__file__).resolve().parents[1],
+            args.org,
+            args.dry_run,
+            artifacts_dir=args.artifacts_dir,
+        )
 
 
 if __name__ == "__main__":
