@@ -14,7 +14,8 @@ import zipfile
 PY_MINOR = "3.12"
 DESTDIR = pathlib.Path(os.environ["WASMOS_DESTDIR"])
 BUILD = pathlib.Path(os.environ["WASMOS_BUILD"])
-WHEELS_INDEX_URL = "https://wasmos-pkgs.github.io/wheels/simple/"
+ABI_MAJOR = os.environ.get("WASMOS_ABI_MAJOR", "1")
+WHEELS_INDEX_URL = f"https://wasmos-pkgs.github.io/wheels/v{ABI_MAJOR}/simple/"
 BOOTSTRAP_WHEELS = ["pip", "setuptools", "wheel", "packaging"]
 
 CTYPES_INIT_PY = """\"\"\"Pure-Python `ctypes` compatibility shim for `wasm64-submilli-linux-musl`.\"\"\"
