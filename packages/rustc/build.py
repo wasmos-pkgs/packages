@@ -46,6 +46,7 @@ def main() -> None:
     cfg = tomllib.loads((REPO_ROOT / "toolchain.toml").read_text(encoding="utf-8"))["toolchain"]
     repo = str(cfg["repo"])
     tag = str(cfg["rustc"])
+    release = str(cfg.get("release") or tag)
     asset = f"{tag}-linux-wasm64.tar.zst"
 
     unpacked = BUILD / "unpacked"
@@ -58,7 +59,7 @@ def main() -> None:
     else:
         fetch_tc = load_fetch_module()
         cache_dir = REPO_ROOT / "build/_toolchain-cache"
-        fetch_tc.fetch_and_extract(repo, tag, asset, cache_dir, unpacked)
+        fetch_tc.fetch_and_extract(repo, release, asset, cache_dir, unpacked)
 
     src_rustc = unpacked / "bin/rustc"
     src_rustlib = unpacked / "lib/rustlib" / TRIPLE / "lib"
