@@ -1,6 +1,6 @@
 [package]
 name = "wpkg"
-version = "0.2.1"
+version = "0.2.3"
 rev = 0
 kind = "runtime"
 description = "WasmOS package manager for linux/wasm64 OCI packages on ghcr.io/wasmos-pkgs"
@@ -12,4 +12,4 @@ runtime_deps = []
 [source]
 git = "https://github.com/submilli/wasmos.git"
 branch = "main"
-rev = "60035ac07ab17a1c1e77475a4c3c8e05e58de220"
+rev = "ec353d26e50bc1b5aea5ffb4a15a41761aeb29d4"

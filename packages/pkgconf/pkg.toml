@@ -1,0 +1,15 @@
+[package]
+name = "pkgconf"
+version = "2.3.0"
+rev = 0
+kind = "runtime"
+description = "pkgconf 2.3.0 (pkg-config compatible) library compiler/linker metadata tool for wasm64-submilli-linux-musl"
+license = "ISC"
+homepage = "http://pkgconf.org/"
+build_deps = []
+runtime_deps = ["musl"]
+
+[source]
+url = "https://distfiles.ariadne.space/pkgconf/pkgconf-2.3.0.tar.xz"
+sha256 = "3a9080ac51d03615e7c1910a0a2a8df08424892b5f13b0628a204d3fcce0ea8b"
+strip_components = 1

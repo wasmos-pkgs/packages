@@ -1,0 +1,15 @@
+[package]
+name = "cmake"
+version = "3.31.6"
+rev = 0
+kind = "runtime"
+description = "CMake 3.31.6 cross-platform build system generator for wasm64-submilli-linux-musl"
+license = "BSD-3-Clause"
+homepage = "https://cmake.org/"
+build_deps = []
+runtime_deps = ["musl"]
+
+[source]
+url = "https://github.com/Kitware/CMake/releases/download/v3.31.6/cmake-3.31.6.tar.gz"
+sha256 = "653427f0f5014750aafff22727fb2aa60c6c732ca91808cfb78ce22ddd9e55f0"
+strip_components = 1
