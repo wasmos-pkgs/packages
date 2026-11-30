@@ -1,0 +1,15 @@
+[package]
+name = "libtool"
+version = "2.5.4"
+rev = 0
+kind = "dev"
+description = "GNU Libtool 2.5.4 generic library support script, M4 macros, and libltdl for wasm64-submilli-linux-musl"
+license = "GPL-2.0-or-later"
+homepage = "https://www.gnu.org/software/libtool/"
+build_deps = []
+runtime_deps = ["musl", "m4"]
+
+[source]
+url = "https://ftp.gnu.org/gnu/libtool/libtool-2.5.4.tar.xz"
+sha256 = "f81f5860666b0bc7d84baddefa60d1cb9fa6fceb2398cc3baca6afaa60266675"
+strip_components = 1

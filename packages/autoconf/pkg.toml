@@ -1,0 +1,15 @@
+[package]
+name = "autoconf"
+version = "2.72"
+rev = 0
+kind = "dev"
+description = "GNU Autoconf 2.72 automatic configure script builder for wasm64-submilli-linux-musl"
+license = "GPL-3.0-or-later"
+homepage = "https://www.gnu.org/software/autoconf/"
+build_deps = []
+runtime_deps = ["m4", "perl"]
+
+[source]
+url = "https://ftp.gnu.org/gnu/autoconf/autoconf-2.72.tar.xz"
+sha256 = "ba885c1319578d6c94d46e9b0dceb4014caafe2490e437a0dbca3f270a223f5a"
+strip_components = 1

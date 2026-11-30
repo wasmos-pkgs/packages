@@ -1,0 +1,15 @@
+[package]
+name = "perl"
+version = "5.40.1"
+rev = 0
+kind = "runtime"
+description = "Perl 5.40.1 scripting language (with core modules for Autotools) for wasm64-submilli-linux-musl"
+license = "Artistic-1.0-Perl OR GPL-1.0-or-later"
+homepage = "https://www.perl.org/"
+build_deps = []
+runtime_deps = ["musl"]
+
+[source]
+url = "https://www.cpan.org/src/5.0/perl-5.40.1.tar.xz"
+sha256 = "dfa20c2eef2b4af133525610bbb65dd13777ecf998c9c5b1ccf0d308e732ee3f"
+strip_components = 1

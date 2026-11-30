@@ -1,0 +1,15 @@
+[package]
+name = "automake"
+version = "1.17"
+rev = 0
+kind = "dev"
+description = "GNU Automake 1.17 Makefile.in generator (with wasm64-submilli-linux-musl config.guess/config.sub) for wasm64-submilli-linux-musl"
+license = "GPL-2.0-or-later"
+homepage = "https://www.gnu.org/software/automake/"
+build_deps = []
+runtime_deps = ["autoconf", "perl"]
+
+[source]
+url = "https://ftp.gnu.org/gnu/automake/automake-1.17.tar.xz"
+sha256 = "8920c1fc411e13b90bf704ef9db6f29d540e76d232cb3b2c9f4dc4cc599bd990"
+strip_components = 1
