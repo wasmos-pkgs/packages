@@ -53,34 +53,17 @@ set(CMAKE_SKIP_RPATH ON)
     return tc_file
 
 
-def patch_ip_resolver(src_dir: pathlib.Path) -> None:
-    """Allow `resolve_nic_name` to fall back to `getaddrinfo` when `getifaddrs` returns
-    `EAFNOSUPPORT` (no `AF_NETLINK` socket in sandboxed Linux / WasmOS).
-    """
-    resolver = src_dir / "src/ip_resolver.cpp"
-    text = resolver.read_text(encoding="utf-8")
-    old = "if (rc != 0 && ((errno == EINVAL) || (errno == EOPNOTSUPP))) {"
-    new = "if (rc != 0 && ((errno == EINVAL) || (errno == EOPNOTSUPP) || (errno == EAFNOSUPPORT))) {"
-    if new in text:
-        return
-    if old not in text:
-        raise SystemExit(f"Expected getifaddrs fallback line not found in {resolver}")
-    resolver.write_text(text.replace(old, new, 1), encoding="utf-8")
-
-
 def main() -> None:
     if BUILD.exists():
         shutil.rmtree(BUILD)
-    src_copy = BUILD / "src"
+    BUILD.mkdir(parents=True, exist_ok=True)
     build_dir = BUILD / "cmake-build"
-    shutil.copytree(SRC, src_copy)
-    patch_ip_resolver(src_copy)
 
     tc_file = ensure_cmake_toolchain(BUILD)
 
     cmake_args = [
         "cmake",
-        "-S", str(src_copy),
+        "-S", str(SRC),
         "-B", str(build_dir),
         f"-DCMAKE_TOOLCHAIN_FILE={tc_file}",
         "-DCMAKE_POLICY_VERSION_MINIMUM=3.5",
