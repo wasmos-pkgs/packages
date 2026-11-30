@@ -160,6 +160,21 @@ def main() -> None:
     for pod in list(DESTDIR.rglob("*.pod")):
         pod.unlink()
 
+    # Replace hardlinks (e.g. perlthanks -> perlbug) with symlinks because
+    # WasmOS tmpfs does not implement link(2) hardlinks.
+    seen_inodes: dict[tuple[int, int], pathlib.Path] = {}
+    for p in sorted(DESTDIR.rglob("*"), key=lambda x: (len(x.name), str(x))):
+        if p.is_file() and not p.is_symlink():
+            st = p.lstat()
+            if st.st_nlink > 1:
+                key = (st.st_dev, st.st_ino)
+                if key in seen_inodes:
+                    target = os.path.relpath(seen_inodes[key], p.parent)
+                    p.unlink()
+                    p.symlink_to(target)
+                else:
+                    seen_inodes[key] = p
+
     for p in DESTDIR.rglob("*"):
         if p.is_file() and not p.is_symlink():
             magic = p.read_bytes()[:4]
