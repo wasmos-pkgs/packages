@@ -106,8 +106,6 @@ def main() -> None:
                 "ac_cv_func_dlopen=yes",
                 "ac_cv_header_dlfcn_h=yes",
                 "ac_cv_search_dlopen='none required'",
-                "ac_cv_func_posix_spawn=no",
-                "ac_cv_func_posix_spawnp=no",
                 "ac_cv_func_memfd_create=no",
                 "ac_cv_func_preadv=no",
                 "ac_cv_func_preadv2=no",

@@ -1,7 +1,7 @@
 [package]
 name = "python3.14"
 version = "3.14.10"
-rev = 0
+rev = 1
 kind = "runtime"
 description = "Dynamic CPython 3.14.10 (libpython3.14.so, dlopen C-extensions, SSL, SQLite3, zlib, bz2, lzma, curses, epoll, asyncio) for wasm64-submilli-linux-musl"
 license = "PSF-2.0"

@@ -40,7 +40,7 @@ def main() -> None:
     env["AR"] = str(CROSS_BIN / f"{TRIPLE}-ar")
     env["RANLIB"] = str(CROSS_BIN / f"{TRIPLE}-ranlib")
     env["STRIP"] = str(CROSS_BIN / f"{TRIPLE}-strip")
-    env["CFLAGS"] = "-O2 -mno-tail-call"
+    env["CFLAGS"] = "-O2"
 
     subprocess.run(
         [
@@ -52,7 +52,6 @@ def main() -> None:
             "--disable-nls",
             "--without-guile",
             "--disable-load",
-            # Avoid posix_spawn edge cases across musl/wasm64 if needed; fork+exec is native.
             "ac_cv_func_working_mktime=yes",
         ],
         cwd=BUILD,

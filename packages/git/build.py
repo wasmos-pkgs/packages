@@ -62,8 +62,6 @@ def main() -> None:
         "NO_SVN_TESTS=YesPlease",
         "NO_REGEX=YesPlease",
         "NO_R_TO_GCC_LINKER=YesPlease",
-        "NO_INSTALL_HARDLINKS=YesPlease",
-        "INSTALL_SYMLINKS=1",
         "HAVE_PATHS_H=YesPlease",
         "HAVE_GETDELIM=YesPlease",
         "FREAD_READS_DIRECTORIES=UnfortunatelyYes",
