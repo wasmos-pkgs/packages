@@ -97,23 +97,8 @@ def main() -> None:
         else:
             p.chmod(0o644)
 
-    # Replace hardlinks (aclocal -> aclocal-1.17, automake -> automake-1.17)
-    # with symlinks because WasmOS tmpfs does not implement link(2) hardlinks.
-    seen_inodes: dict[tuple[int, int], pathlib.Path] = {}
-    for p in sorted(DESTDIR.rglob("*"), key=lambda x: (-len(x.name), str(x))):
-        if p.is_file() and not p.is_symlink():
-            st = p.lstat()
-            if st.st_nlink > 1:
-                key = (st.st_dev, st.st_ino)
-                if key in seen_inodes:
-                    target = os.path.relpath(seen_inodes[key], p.parent)
-                    p.unlink()
-                    p.symlink_to(target)
-                else:
-                    seen_inodes[key] = p
-
     for tool in ("automake", "aclocal"):
-        if not (DESTDIR / "usr/bin" / tool).exists():
+        if not (DESTDIR / "usr/bin" / tool).is_file():
             raise SystemExit(f"Missing expected automake script: {tool}")
     print("Built GNU Automake 1.17 -> /usr/bin/{automake,aclocal}", flush=True)
 

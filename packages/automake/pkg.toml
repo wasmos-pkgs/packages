@@ -1,7 +1,7 @@
 [package]
 name = "automake"
 version = "1.17"
-rev = 1
+rev = 2
 kind = "dev"
 description = "GNU Automake 1.17 Makefile.in generator (with wasm64-submilli-linux-musl config.guess/config.sub) for wasm64-submilli-linux-musl"
 license = "GPL-2.0-or-later"
