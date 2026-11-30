@@ -1,7 +1,7 @@
 [package]
 name = "git"
 version = "2.56.1"
-rev = 1
+rev = 2
 kind = "runtime"
 description = "Git 2.56.1 distributed version control system with HTTPS transport (libcurl + OpenSSL + zlib) for wasm64-submilli-linux-musl"
 license = "GPL-2.0-only"

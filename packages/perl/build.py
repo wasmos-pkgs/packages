@@ -160,27 +160,36 @@ def main() -> None:
     for pod in list(DESTDIR.rglob("*.pod")):
         pod.unlink()
 
-    for p in DESTDIR.rglob("*"):
+    inode_groups: dict[tuple[int, int], list[pathlib.Path]] = {}
+    for p in sorted(DESTDIR.rglob("*")):
         if p.is_file() and not p.is_symlink():
-            magic = p.read_bytes()[:4]
-            if magic == b"\x00asm":
-                subprocess.run(
-                    [
-                        strip_bin,
-                        "--strip-debug",
-                        "--keep-section=dylink.0",
-                        "--keep-section=submilli.target",
-                        "--keep-section=submilli.fork_exports",
-                        "--keep-section=name",
-                        str(p),
-                    ],
-                    check=True,
-                )
-                p.chmod(0o755)
-            elif magic.startswith(b"#!"):
-                p.chmod(0o755)
-            else:
-                p.chmod(0o644)
+            st = p.lstat()
+            inode_groups.setdefault((st.st_dev, st.st_ino), []).append(p)
+
+    for paths in inode_groups.values():
+        canonical = paths[0]
+        magic = canonical.read_bytes()[:4]
+        if magic == b"\x00asm":
+            subprocess.run(
+                [
+                    strip_bin,
+                    "--strip-debug",
+                    "--keep-section=dylink.0",
+                    "--keep-section=submilli.target",
+                    "--keep-section=submilli.fork_exports",
+                    "--keep-section=name",
+                    str(canonical),
+                ],
+                check=True,
+            )
+            canonical.chmod(0o755)
+            for dup in paths[1:]:
+                dup.unlink()
+                os.link(canonical, dup)
+        elif magic.startswith(b"#!"):
+            canonical.chmod(0o755)
+        else:
+            canonical.chmod(0o644)
 
     perl_bin = DESTDIR / "usr/bin/perl"
     if not perl_bin.is_file():

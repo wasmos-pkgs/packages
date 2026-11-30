@@ -97,11 +97,18 @@ def main() -> None:
     if b"dylink.0" not in git_bin.read_bytes()[:256]:
         raise SystemExit("Expected /usr/bin/git to be dynamically linked (missing dylink.0)")
 
-    wasm_count = 0
+    # Group hardlinked files by inode before stripping so llvm-strip's atomic replace
+    # does not split git's ~140 hardlinked builtins into separate copies.
+    inode_groups: dict[tuple[int, int], list[pathlib.Path]] = {}
     for p in sorted(DESTDIR.rglob("*")):
-        if not p.is_file() or p.is_symlink():
-            continue
-        magic = p.read_bytes()[:4]
+        if p.is_file() and not p.is_symlink():
+            st = p.lstat()
+            inode_groups.setdefault((st.st_dev, st.st_ino), []).append(p)
+
+    wasm_count = 0
+    for paths in inode_groups.values():
+        canonical = paths[0]
+        magic = canonical.read_bytes()[:4]
         if magic == b"\x00asm":
             subprocess.run(
                 [
@@ -111,16 +118,19 @@ def main() -> None:
                     "--keep-section=submilli.target",
                     "--keep-section=submilli.fork_exports",
                     "--keep-section=name",
-                    str(p),
+                    str(canonical),
                 ],
                 check=True,
             )
-            p.chmod(0o755)
+            canonical.chmod(0o755)
+            for dup in paths[1:]:
+                dup.unlink()
+                os.link(canonical, dup)
             wasm_count += 1
         elif magic.startswith(b"#!"):
-            p.chmod(0o755)
+            canonical.chmod(0o755)
         else:
-            p.chmod(0o644)
+            canonical.chmod(0o644)
 
     print(
         f"Built git-2.56.1 -> {git_bin} ({git_bin.stat().st_size} bytes), "
