@@ -1,0 +1,15 @@
+[package]
+name = "gawk"
+version = "5.4.2"
+rev = 0
+kind = "runtime"
+description = "GNU Awk (gawk) 5.4.2 pattern scanning and text processing language for wasm64-submilli-linux-musl"
+license = "GPL-3.0-or-later"
+homepage = "https://www.gnu.org/software/gawk/"
+build_deps = []
+runtime_deps = ["musl"]
+
+[source]
+url = "https://ftp.gnu.org/gnu/gawk/gawk-5.4.2.tar.xz"
+sha256 = "b95e4909533b5f988c6b5e5539b3b3ddf76e7d7df02ca2e5b5b7d6f62db78e6a"
+strip_components = 1

@@ -1,0 +1,15 @@
+[package]
+name = "zstd"
+version = "1.6.0"
+rev = 0
+kind = "runtime"
+description = "Zstandard (zstd) 1.6.0 CLI and libzstd shared/static compression libraries for wasm64-submilli-linux-musl"
+license = "BSD-3-Clause OR GPL-2.0-only"
+homepage = "https://facebook.github.io/zstd/"
+build_deps = []
+runtime_deps = ["musl"]
+
+[source]
+url = "https://github.com/meta/zstd/releases/download/v1.6.0/zstd-1.6.0.tar.gz"
+sha256 = "2ba599ae2a257976278e7e71e998433a387bfd18aa7b78678229fd5d84f5e9b8"
+strip_components = 1

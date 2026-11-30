@@ -1,0 +1,15 @@
+[package]
+name = "file"
+version = "5.48"
+rev = 0
+kind = "runtime"
+description = "file 5.48 file type identification utility, libmagic shared/static libraries, and magic database for wasm64-submilli-linux-musl"
+license = "BSD-2-Clause"
+homepage = "https://www.darwinsys.com/file/"
+build_deps = ["zlib"]
+runtime_deps = ["musl", "zlib"]
+
+[source]
+url = "https://astron.com/pub/file/file-5.48.tar.gz"
+sha256 = "ed14656883b23a364b4057c05595d93252da9bc473d30106519519d0da141283"
+strip_components = 1

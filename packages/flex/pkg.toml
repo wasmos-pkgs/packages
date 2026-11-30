@@ -1,0 +1,15 @@
+[package]
+name = "flex"
+version = "2.7.13"
+rev = 0
+kind = "runtime"
+description = "Flex 2.7.13 fast lexical analyzer generator (flex, lex, libfl) for wasm64-submilli-linux-musl"
+license = "BSD-2-Clause"
+homepage = "https://github.com/westes/flex"
+build_deps = []
+runtime_deps = ["musl", "m4"]
+
+[source]
+url = "https://github.com/westes/flex/releases/download/v2.7.13/flex-2.7.13.tar.gz"
+sha256 = "f4bf0b01ab663e38051c66b84418138ed6b8b1f84262d655703f710cc0bfa549"
+strip_components = 1
