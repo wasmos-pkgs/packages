@@ -1,0 +1,16 @@
+[package]
+name = "busybox-tests"
+version = "1.37.0"
+rev = 0
+min_abi = 2
+kind = "dev"
+description = "BusyBox 1.37.0 applet test suite and matching .config for WasmOS conformance testing"
+license = "GPL-2.0-only"
+homepage = "https://busybox.net/"
+build_deps = []
+runtime_deps = ["busybox"]
+
+[source]
+git = "https://github.com/mirror/busybox.git"
+rev = "371fe9f71d445d18be28c82a2a6d82115c8af19d"
+branch = "master"

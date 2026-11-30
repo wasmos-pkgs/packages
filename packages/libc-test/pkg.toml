@@ -1,0 +1,16 @@
+[package]
+name = "libc-test"
+version = "0.0.20261101"
+rev = 0
+min_abi = 2
+kind = "runtime"
+description = "musl libc-test conformance suite (functional, regression, api, and math tests) for wasm64-submilli-linux-musl"
+license = "MIT"
+homepage = "http://nsz.repo.hu/git/?p=libc-test"
+build_deps = []
+runtime_deps = ["musl"]
+
+[source]
+git = "https://repo.or.cz/libc-test.git"
+rev = "63e36e934e8f2bedf645303a90b64098e2af6c8f"
+branch = "master"
