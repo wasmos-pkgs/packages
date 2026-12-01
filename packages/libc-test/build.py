@@ -69,7 +69,7 @@ def run_cmd(cmd: list[str], *, cwd: pathlib.Path | None = None) -> subprocess.Co
 
 
 def strip_binary(path: pathlib.Path) -> None:
-    res = run_cmd([STRIP, "--strip-debug", "--keep-section=submilli.target", str(path)])
+    res = run_cmd([STRIP, "--strip-debug", "--keep-section=submilli.target", "--keep-section=name", str(path)])
     if res.returncode != 0:
         # Leave unstripped if strip fails on a particular binary.
         pass

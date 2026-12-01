@@ -84,7 +84,7 @@ def main() -> None:
     usr_lib_clang.mkdir(parents=True, exist_ok=True)
 
     # 1. Install wasm64 LLVM binaries into /usr/bin
-    for tool in ("clang-21", "lld", "llvm-ar", "llvm-nm", "llvm-objcopy", "llvm-objdump"):
+    for tool in ("clang-21", "lld", "llvm-ar", "llvm-nm", "llvm-objcopy", "llvm-objdump", "llvm-symbolizer"):
         src = src_bin / tool
         if not src.is_file():
             raise SystemExit(f"Missing {tool} in {src_bin}")
@@ -115,6 +115,8 @@ def main() -> None:
         ("strip", "llvm-objcopy"),
         ("objcopy", "llvm-objcopy"),
         ("objdump", "llvm-objdump"),
+        ("llvm-addr2line", "llvm-symbolizer"),
+        ("addr2line", "llvm-symbolizer"),
         (f"{TRIPLE}-clang", "clang-21"),
         (f"{TRIPLE}-clang++", "clang-21"),
         (f"{TRIPLE}-cc", "clang-21"),
@@ -130,6 +132,8 @@ def main() -> None:
         (f"{TRIPLE}-strip", "llvm-objcopy"),
         (f"{TRIPLE}-objcopy", "llvm-objcopy"),
         (f"{TRIPLE}-objdump", "llvm-objdump"),
+        (f"{TRIPLE}-addr2line", "llvm-symbolizer"),
+        (f"{TRIPLE}-symbolizer", "llvm-symbolizer"),
         (f"{TRIPLE}-ld", "lld"),
     ]:
         symlink_force(target_name, usr_bin / link_name)

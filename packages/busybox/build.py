@@ -189,6 +189,7 @@ def main() -> None:
             f"{CROSS}strip",
             "--strip-debug",
             "--keep-section=submilli.target",
+            "--keep-section=name",
             str(out_bin),
         ],
         check=True,

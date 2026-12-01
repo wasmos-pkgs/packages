@@ -124,6 +124,7 @@ def main() -> None:
             str(CROSS_BIN / f"{TRIPLE}-strip"),
             "--strip-debug",
             "--keep-section=submilli.target",
+            "--keep-section=name",
             str(out_bin),
         ],
         check=True,
