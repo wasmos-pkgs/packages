@@ -201,6 +201,37 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(out["abi_major"], 2)
         self.assertEqual(out["total_packages"], len(pkgs_v2))
 
+    def test_package_check_accepts_static_riscv64_executables(self) -> None:
+        build_pkg = load_script("build_pkg_check", "build-pkg.py")
+
+        def elf(machine: int, interp: bool) -> bytes:
+            header = bytearray(64)
+            header[:6] = b"\x7fELF\x02\x01"
+            # e_type ET_EXEC, e_machine, then e_phoff, e_phentsize, e_phnum.
+            header[16:20] = (2).to_bytes(2, "little") + machine.to_bytes(2, "little")
+            header[32:40] = (64).to_bytes(8, "little")
+            header[54:58] = (56).to_bytes(2, "little") + (2).to_bytes(2, "little")
+            load = (1).to_bytes(4, "little") + bytes(52)
+            second = (3 if interp else 4).to_bytes(4, "little") + bytes(52)
+            return bytes(header) + load + second
+
+        self.assertTrue(build_pkg.is_static_riscv64_elf(elf(243, interp=False)))
+        self.assertFalse(build_pkg.is_static_riscv64_elf(elf(243, interp=True)))
+        self.assertFalse(build_pkg.is_static_riscv64_elf(elf(62, interp=False)))
+        self.assertFalse(build_pkg.is_static_riscv64_elf(elf(243, interp=False)[:100]))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = pathlib.Path(tmp)
+            tool = dest / "usr/local/go/bin/go"
+            tool.parent.mkdir(parents=True)
+            tool.write_bytes(elf(243, interp=False))
+            tool.chmod(0o755)
+            pkg = {"name": "go", "kind": "runtime"}
+            self.assertEqual(build_pkg.verify_outputs(pkg, dest), ["/usr/local/go/bin/go"])
+            tool.write_bytes(elf(62, interp=False))
+            with self.assertRaises(SystemExit):
+                build_pkg.verify_outputs(pkg, dest)
+
     def test_no_latest_in_pipeline_scripts(self) -> None:
         for rel in (
             "scripts/oci.py",

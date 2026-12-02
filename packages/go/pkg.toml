@@ -1,0 +1,18 @@
+[package]
+name = "go"
+version = "1.27.4"
+rev = 0
+kind = "runtime"
+description = "The Go 1.27.4 toolchain: the upstream linux/riscv64 release under /usr/local/go, run by translating its static RISC-V executables"
+license = "BSD-3-Clause"
+homepage = "https://go.dev/"
+# The kernel runs static riscv64 executables from ABI v2 on (wasmos `docs/abi.md` section 16).
+min_abi = 2
+build_deps = []
+# Every tool is statically linked; `go build` starts only its own tools.
+runtime_deps = []
+
+[source]
+url = "https://dl.google.com/go/go1.27.4.linux-riscv64.tar.gz"
+sha256 = "19e9c376178180588954a896baca95f8baa03b69216f18316af4ee2c251cc623"
+strip_components = 1
