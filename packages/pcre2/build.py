@@ -40,6 +40,9 @@ LIBS = ("libpcre2-8.so.0", "libpcre2-16.so.0", "libpcre2-32.so.0", "libpcre2-pos
 # a program needs no copy of the process: `posix_spawn` does the same with `SYS_spawn`
 # (section 9). `execv` does not search PATH and neither does `posix_spawn`; a program that
 # cannot be started fails the callout either way.
+#
+# Temporary: the `fork` should work. Linear SUB-2622 tracks making it work and reverting
+# this patch: drop GREP_* and the pcre2grep.c step of patch_source, and bump the revision.
 GREP_FORK = """pid = fork();
 if (pid == 0)
   {
@@ -52,7 +55,7 @@ else if (pid > 0)
   (void)waitpid(pid, &result, 0);
   }
 """
-GREP_SPAWN = """/* wasmos: posix_spawn, not fork, so that a callout under JIT code can run it. */
+GREP_SPAWN = """/* wasmos: posix_spawn, not fork, so that a callout under JIT code can run it (SUB-2622). */
 if (posix_spawn(&pid, argsvector[0], NULL, NULL, argsvector, environ) != 0)
   result = 1;
 else
