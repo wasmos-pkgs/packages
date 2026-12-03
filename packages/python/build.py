@@ -10,6 +10,10 @@ import os
 import pathlib
 import shutil
 import subprocess
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import ctypes_wasmos  # noqa: E402
 
 SRC = pathlib.Path(os.environ["WASMOS_SRC"])
 BUILD = pathlib.Path(os.environ["WASMOS_BUILD"])
@@ -91,6 +95,7 @@ def build_host_python(py_src: pathlib.Path, host_bdir: pathlib.Path) -> pathlib.
 
 def main() -> None:
     patch_cpython_source(SRC)
+    ctypes_wasmos.patch_find_library(SRC)
     host_python = build_host_python(SRC, BUILD / "host")
 
     wasm_bdir = BUILD / "wasm"
@@ -119,8 +124,6 @@ def main() -> None:
                 "ac_cv_header_linux_tipc_h=no",
                 "ac_cv_header_linux_if_alg_h=no",
                 "ac_cv_header_netpacket_packet_h=no",
-                "py_cv_module__ctypes=n/a",
-                "py_cv_module__ctypes_test=n/a",
                 "py_cv_module__tkinter=n/a",
                 "py_cv_module__dbm=n/a",
                 "py_cv_module__gdbm=n/a",
@@ -155,7 +158,13 @@ def main() -> None:
     env["CONFIG_SITE"] = str(config_site)
     env["CFLAGS"] = f"-O2 -fPIC -I{SYSROOT / 'include'} -I{SYSROOT / 'include/ncursesw'}"
     env["CPPFLAGS"] = f"-I{SYSROOT / 'include'} -I{SYSROOT / 'include/ncursesw'}"
-    env["LDFLAGS"] = f"-Wl,-z,stack-size=8388608 -Wl,-rpath,/usr/lib -L{SYSROOT / 'lib'}"
+    # `--dyncall-may-fork`: a call through ctypes has RV64 code on the stack (libffi), and
+    # `fork` under it works only if every loaded module was linked with the flag (wasmos
+    # `docs/abi.md` section 12.6). Most of the interpreter can reach `fork` already, so here
+    # the flag costs next to nothing.
+    env["LDFLAGS"] = (
+        f"-Wl,-z,stack-size=8388608 -Wl,-rpath,/usr/lib -Wl,--dyncall-may-fork -L{SYSROOT / 'lib'}"
+    )
     env["ZLIB_CFLAGS"] = f"-I{SYSROOT / 'include'}"
     env["ZLIB_LIBS"] = "-lz"
     env["BZIP2_CFLAGS"] = f"-I{SYSROOT / 'include'}"
@@ -164,6 +173,8 @@ def main() -> None:
     env["LIBLZMA_LIBS"] = "-llzma"
     env["LIBSQLITE3_CFLAGS"] = f"-I{SYSROOT / 'include'}"
     env["LIBSQLITE3_LIBS"] = "-lsqlite3"
+    env["LIBFFI_CFLAGS"] = f"-I{SYSROOT / 'include'}"
+    env["LIBFFI_LIBS"] = "-lffi"
     env["CURSES_CFLAGS"] = f"-I{SYSROOT / 'include'} -I{SYSROOT / 'include/ncursesw'}"
     env["CURSES_LIBS"] = "-lncursesw"
     env["PANEL_CFLAGS"] = f"-I{SYSROOT / 'include'} -I{SYSROOT / 'include/ncursesw'}"
@@ -206,7 +217,9 @@ def main() -> None:
         raise SystemExit("Expected python3.13 to be dynamically linked")
 
     dynload_sos = sorted(dynload_dir.glob("*.so"))
-    required_exts = ("_ssl", "_hashlib", "_sqlite3", "zlib", "_bz2", "_lzma", "_curses", "math", "_json")
+    required_exts = (
+        "_ssl", "_hashlib", "_sqlite3", "zlib", "_bz2", "_lzma", "_curses", "math", "_json", "_ctypes",
+    )
     for req in required_exts:
         if not any(so.name.startswith(f"{req}.") for so in dynload_sos):
             raise SystemExit(f"Missing expected dynamic extension module '{req}' in {dynload_dir}")

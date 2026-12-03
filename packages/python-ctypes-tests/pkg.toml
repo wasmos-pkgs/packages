@@ -1,0 +1,16 @@
+[package]
+name = "python-ctypes-tests"
+version = "3.13.2"
+rev = 0
+min_abi = 2
+kind = "dev"
+description = "CPython 3.13.2 test_ctypes with its _ctypes_test module and a runner, for WasmOS conformance testing of ctypes, libffi and RV64 dynamic code"
+license = "PSF-2.0"
+homepage = "https://www.python.org/"
+build_deps = ["python"]
+runtime_deps = ["python"]
+
+[source]
+url = "https://www.python.org/ftp/python/3.13.2/Python-3.13.2.tar.xz"
+sha256 = "d984bcc57cd67caab26f7def42e523b1c015bbc5dc07836cf4f0b63fa159eb56"
+strip_components = 1

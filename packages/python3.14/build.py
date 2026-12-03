@@ -10,6 +10,10 @@ import os
 import pathlib
 import shutil
 import subprocess
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "python"))
+import ctypes_wasmos  # noqa: E402
 
 PY_VER = "3.14.10"
 PY_MINOR = "3.14"
@@ -94,6 +98,7 @@ def build_host_python(py_src: pathlib.Path, host_bdir: pathlib.Path) -> pathlib.
 
 def main() -> None:
     patch_cpython_source(SRC)
+    ctypes_wasmos.patch_find_library(SRC)
     host_python = build_host_python(SRC, BUILD / "host")
 
     wasm_bdir = BUILD / "wasm"
@@ -123,8 +128,6 @@ def main() -> None:
                 "ac_cv_header_linux_tipc_h=no",
                 "ac_cv_header_linux_if_alg_h=no",
                 "ac_cv_header_netpacket_packet_h=no",
-                "py_cv_module__ctypes=n/a",
-                "py_cv_module__ctypes_test=n/a",
                 "py_cv_module__tkinter=n/a",
                 "py_cv_module__dbm=n/a",
                 "py_cv_module__gdbm=n/a",
@@ -161,7 +164,12 @@ def main() -> None:
     env["CONFIG_SITE"] = str(config_site)
     env["CFLAGS"] = f"-O2 -fPIC -I{SYSROOT / 'include'} -I{SYSROOT / 'include/ncursesw'}"
     env["CPPFLAGS"] = f"-I{SYSROOT / 'include'} -I{SYSROOT / 'include/ncursesw'}"
-    env["LDFLAGS"] = f"-Wl,-z,stack-size=8388608 -Wl,-rpath,/usr/lib -L{SYSROOT / 'lib'}"
+    # `--dyncall-may-fork`: see `packages/python/build.py`.
+    env["LDFLAGS"] = (
+        f"-Wl,-z,stack-size=8388608 -Wl,-rpath,/usr/lib -Wl,--dyncall-may-fork -L{SYSROOT / 'lib'}"
+    )
+    env["LIBFFI_CFLAGS"] = f"-I{SYSROOT / 'include'}"
+    env["LIBFFI_LIBS"] = "-lffi"
     env["ZLIB_CFLAGS"] = f"-I{SYSROOT / 'include'}"
     env["ZLIB_LIBS"] = "-lz"
     env["BZIP2_CFLAGS"] = f"-I{SYSROOT / 'include'}"
@@ -212,7 +220,7 @@ def main() -> None:
         raise SystemExit(f"Expected python{PY_MINOR} to be dynamically linked")
 
     dynload_sos = sorted(dynload_dir.glob("*.so"))
-    required_exts = ("_ssl", "_hashlib", "_sqlite3", "zlib", "_bz2", "_lzma", "_curses", "_json")
+    required_exts = ("_ssl", "_hashlib", "_sqlite3", "zlib", "_bz2", "_lzma", "_curses", "_json", "_ctypes")
     for req in required_exts:
         if not any(so.name.startswith(f"{req}.") for so in dynload_sos):
             raise SystemExit(f"Missing expected dynamic extension module '{req}' in {dynload_dir}")

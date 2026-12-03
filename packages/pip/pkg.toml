@@ -1,7 +1,7 @@
 [package]
 name = "pip"
 version = "26.3"
-rev = 0
+rev = 1
 kind = "python"
 description = "Python package installer (pip, setuptools, wheel, packaging) preconfigured with the WasmOS linux_wasm64 wheel index (/etc/pip.conf)"
 license = "MIT"
