@@ -1,0 +1,16 @@
+[package]
+name = "pcre2"
+version = "10.49"
+rev = 0
+min_abi = 2
+kind = "dev"
+description = "PCRE2 10.49 8-, 16- and 32-bit and POSIX libraries, headers, pcre2grep and pcre2test for wasm64-submilli-linux-musl; the JIT emits RV64 code"
+license = "BSD-3-Clause WITH PCRE2-exception"
+homepage = "https://pcre2project.github.io/pcre2/"
+build_deps = []
+runtime_deps = ["musl"]
+
+[source]
+url = "https://github.com/PCRE2Project/pcre2/releases/download/pcre2-10.49/pcre2-10.49.tar.gz"
+sha256 = "929f0b20e62879252a15886b06c89f1edef61a363cbd5826fb041080a5e557ae"
+strip_components = 1
