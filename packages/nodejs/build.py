@@ -17,6 +17,8 @@ build; each hunk carries a `wasmos:` comment. In short:
   executable memory at start.
 - libuv, llhttp and abseil: thread start through a typed trampoline, no undici-only Wasm hooks,
   no RISC-V `ucontext`.
+- V8's RISC-V macro assembler instantiates a template maglev calls, which GCC, the host compiler
+  of a Linux build machine, does not emit by itself.
 - gyp: no `-march`, `-pie` or `-latomic` for the target; a macOS build machine builds the host
   tools with Apple's sources (`host_os=mac`).
 

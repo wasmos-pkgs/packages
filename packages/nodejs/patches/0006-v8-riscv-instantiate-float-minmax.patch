@@ -1,0 +1,20 @@
+diff --git a/deps/v8/src/codegen/riscv/macro-assembler-riscv.cc b/deps/v8/src/codegen/riscv/macro-assembler-riscv.cc
+--- a/deps/v8/src/codegen/riscv/macro-assembler-riscv.cc
++++ b/deps/v8/src/codegen/riscv/macro-assembler-riscv.cc
+@@ -7244,6 +7244,16 @@
+ 
+   bind(&done);
+ }
++
++// wasmos: maglev-ir-riscv.cc calls the double instance, which nothing here
++// instantiates out of line. Clang emits it anyway; GCC, the host compiler of a
++// Linux build machine (mksnapshot), inlines it and leaves the call undefined.
++template void MacroAssembler::FloatMinMaxHelper<float>(FPURegister, FPURegister,
++                                                       FPURegister, MaxMinKind);
++template void MacroAssembler::FloatMinMaxHelper<double>(FPURegister,
++                                                        FPURegister,
++                                                        FPURegister,
++                                                        MaxMinKind);
+ 
+ void MacroAssembler::Float32Max(FPURegister dst, FPURegister src1,
+                                 FPURegister src2) {
