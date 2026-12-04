@@ -1,0 +1,26 @@
+diff --git a/deps/v8/src/heap/code-range.cc b/deps/v8/src/heap/code-range.cc
+index 114db602..76c3bc6e 100644
+--- a/deps/v8/src/heap/code-range.cc
++++ b/deps/v8/src/heap/code-range.cc
+@@ -179,9 +179,21 @@ bool CodeRange::InitReservation(v8::PageAllocator* page_allocator,
+     params.page_freeing_mode = base::PageFreeingMode::kMakeInaccessible;
+   } else {
+     params.permissions = PageAllocator::Permission::kNoAccessWillJitLater;
++#if V8_HOST_WASMOS
++    // wasmos charges a page to the OS's memory budget when it becomes
++    // accessible, not when it is first touched (wasmos docs/arch.md section
++    // 6.3). Committing the whole code range RWX up front, as on Linux, would
++    // charge every isolate (each worker thread too) its full size, 256 MiB.
++    // Give pages their permissions when they are allocated instead, as the
++    // jitless mode does.
++    params.page_initialization_mode =
++        base::PageInitializationMode::kAllocatedPagesCanBeUninitialized;
++    params.page_freeing_mode = base::PageFreeingMode::kMakeInaccessible;
++#else
+     params.page_initialization_mode =
+         base::PageInitializationMode::kRecommitOnly;
+     params.page_freeing_mode = base::PageFreeingMode::kDiscard;
++#endif
+   }
+ 
+ #if defined(V8_TARGET_OS_IOS) || defined(V8_TARGET_OS_CHROMEOS)
