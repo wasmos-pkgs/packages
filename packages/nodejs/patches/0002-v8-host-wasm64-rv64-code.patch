@@ -67,11 +67,17 @@ index f64e1e71..c6206c5b 100644
  #include <riscv_vector.h>
  
  // The __riscv_vlenb intrinsic is only available when compiling with the RVV
-@@ -1087,9 +1087,11 @@ CPU::CPU()
+@@ -1087,9 +1087,17 @@ CPU::CPU()
      riscv_mmu_ = RV_MMU_MODE::kRiscvSV57;
    }
  #endif
-+#if !V8_HOST_WASMOS
++#if V8_HOST_WASMOS
++  // wasmos: the kernel's vector unit has VLEN = 128 (wasmos docs/abi.md
++  // section 12.5), and WebAssembly has no vlenb intrinsic to ask it with.
++  if (has_rvv_) {
++    vlen_ = 128;
++  }
++#else
    if (has_rvv_) {
      vlen_ = vlen_intrinsic();
    }

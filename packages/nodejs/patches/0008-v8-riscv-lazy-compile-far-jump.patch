@@ -1,0 +1,66 @@
+diff --git a/deps/v8/src/wasm/jump-table-assembler.cc b/deps/v8/src/wasm/jump-table-assembler.cc
+index dfebd423..22c7629c 100644
+--- a/deps/v8/src/wasm/jump-table-assembler.cc
++++ b/deps/v8/src/wasm/jump-table-assembler.cc
+@@ -687,15 +687,20 @@ void JumpTableAssembler::SkipUntil(int offset) {
+ #elif V8_TARGET_ARCH_RISCV64
+ void JumpTableAssembler::EmitLazyCompileJumpSlot(uint32_t func_index,
+                                                  Address lazy_compile_target) {
+-  static_assert(kLazyCompileTableSlotSize == 3 * kInstrSize);
++  static_assert(kLazyCompileTableSlotSize == 4 * kInstrSize);
+   int64_t high_20 = (func_index + 0x800) >> 12;
+   int64_t low_12 = int64_t(func_index) << 52 >> 52;
+ 
+-  int64_t target_offset = MacroAssembler::CalculateTargetOffset(
+-      lazy_compile_target, RelocInfo::NO_INFO,
+-      reinterpret_cast<uint8_t*>(pc_ + 2 * kInstrSize));
+-  DCHECK(is_int21(target_offset));
+-  DCHECK_EQ(target_offset & 0x1, 0);
++  // The target is the WasmCompileLazy slot of the far jump table, and the
++  // jump table lies between that table and this one: 24 bytes for each
++  // function there and 12 here. A `jal` (+-1 MiB) therefore missed it from a
++  // module of more than about 29,000 functions, which jumped into whatever
++  // lay at the truncated offset. `auipc` and `jalr` reach +-2 GiB.
++  int64_t target_offset = static_cast<int64_t>(lazy_compile_target) -
++                          static_cast<int64_t>(pc_ + 2 * kInstrSize);
++  CHECK(is_int32(target_offset));
++  int64_t offset_high_20 = (target_offset + 0x800) >> 12;
++  int64_t offset_low_12 = target_offset << 52 >> 52;
+ 
+   const uint32_t inst[kLazyCompileTableSlotSize / 4] = {
+       (RO_LUI | (kWasmCompileLazyFuncIndexRegister.code() << kRdShift) |
+@@ -703,16 +708,16 @@ void JumpTableAssembler::EmitLazyCompileJumpSlot(uint32_t func_index,
+       (RO_ADDI | (kWasmCompileLazyFuncIndexRegister.code() << kRdShift) |
+        (kWasmCompileLazyFuncIndexRegister.code() << kRs1Shift) |
+        int32_t(low_12 << kImm12Shift)),  // addi t0, t0, low_12
+-      (RO_JAL | (zero_reg.code() << kRdShift) |
+-       uint32_t(target_offset & 0xff000) |           // bits 19-12
+-       uint32_t((target_offset & 0x800) << 9) |      // bit  11
+-       uint32_t((target_offset & 0x7fe) << 20) |     // bits 10-1
+-       uint32_t((target_offset & 0x100000) << 11)),  // bit  20 ),  // jal
++      (RO_AUIPC | (t6.code() << kRdShift) |
++       uint32_t(offset_high_20 << kImm20Shift)),  // auipc t6, offset_high_20
++      (RO_JALR | (zero_reg.code() << kRdShift) | (t6.code() << kRs1Shift) |
++       uint32_t(offset_low_12 << kImm12Shift)),  // jalr zero, offset_low_12(t6)
+   };
+ 
+   emit<uint32_t>(inst[0]);
+   emit<uint32_t>(inst[1]);
+   emit<uint32_t>(inst[2]);
++  emit<uint32_t>(inst[3]);
+ }
+ 
+ bool JumpTableAssembler::EmitJumpSlot(Address target) {
+diff --git a/deps/v8/src/wasm/jump-table-assembler.h b/deps/v8/src/wasm/jump-table-assembler.h
+index 91252dc6..ddfd54a8 100644
+--- a/deps/v8/src/wasm/jump-table-assembler.h
++++ b/deps/v8/src/wasm/jump-table-assembler.h
+@@ -231,7 +231,7 @@ class V8_EXPORT_PRIVATE JumpTableAssembler {
+   static constexpr int kJumpTableSlotSize = 6 * kInstrSize;
+   static constexpr int kJumpTableLineSize = kJumpTableSlotSize;
+   static constexpr int kFarJumpTableSlotSize = 6 * kInstrSize;
+-  static constexpr int kLazyCompileTableSlotSize = 3 * kInstrSize;
++  static constexpr int kLazyCompileTableSlotSize = 4 * kInstrSize;
+ #elif V8_TARGET_ARCH_RISCV32
+   static constexpr int kJumpTableSlotSize = 4 * kInstrSize;
+   static constexpr int kJumpTableLineSize = kJumpTableSlotSize;
