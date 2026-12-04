@@ -12,7 +12,7 @@ index 71840b13..7272a0cf 100644
      'asan%': 0,
      'ubsan%': 0,
      'visibility%': 'hidden',          # V8's visibility setting
-@@ -672,10 +675,13 @@
+@@ -672,7 +675,7 @@
                  'cflags': [ '-m64', '-march=z14' ],
                  'ldflags': [ '-m64', '-march=z14' ],
                }],
@@ -21,13 +21,7 @@ index 71840b13..7272a0cf 100644
                  'cflags': [ '-march=rv64gc' ],
                  'ldflags': [ '-march=rv64gc' ],
                }],
-+              [ 'node_wasmos==1', {
-+                'ldflags': [ '-static' ],
-+              }],
-             ],
-           }],
-         ],
-@@ -696,7 +702,7 @@
+@@ -696,7 +699,7 @@
            # image too. Every object in a PIE must be built with `-fPIC` or
            # `-fPIE`. PIE flags should not apply to shared library objects,
            # like addons. `--fully-static` uses `-static-pie`, see configure.py.

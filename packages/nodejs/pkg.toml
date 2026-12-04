@@ -1,14 +1,14 @@
 [package]
 name = "nodejs"
 version = "26.14.0"
-rev = 0
+rev = 1
 min_abi = 2
 kind = "runtime"
-description = "Node.js 26.14.0 for wasm64-submilli-linux-musl; V8's JIT and builtins are RV64 code that the kernel runs; npm is the npm package. Without ICU and the inspector for now"
+description = "Node.js 26.14.0 for wasm64-submilli-linux-musl; V8's JIT and builtins are RV64 code that the kernel runs; native addons load as side modules (node-gyp builds them with the clang package); npm is the npm package. Without ICU and the inspector for now"
 license = "MIT"
 homepage = "https://nodejs.org/"
 build_deps = []
-runtime_deps = []
+runtime_deps = ["musl"]
 
 [source]
 url = "https://nodejs.org/dist/v26.14.0/node-v26.14.0.tar.xz"

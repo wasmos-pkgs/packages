@@ -1,7 +1,7 @@
 [package]
 name = "npm"
 version = "11.21.3"
-rev = 0
+rev = 1
 min_abi = 2
 kind = "node"
 description = "npm 11.21.3, the package manager Node.js 26.14.0 bundles, with npx; runs on the nodejs package"

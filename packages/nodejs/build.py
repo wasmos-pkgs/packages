@@ -20,6 +20,12 @@ build; each hunk carries a `wasmos:` comment. In short:
 - gyp: no `-march`, `-pie` or `-latomic` for the target; a macOS build machine builds the host
   tools with Apple's sources (`host_os=mac`).
 
+`node` is a position-independent executable, the compiler's default, so it exports its symbols
+and `process.dlopen` loads addons: a `.node` file is a WebAssembly side module (wasmos
+`docs/abi.md` section 13) that binds N-API, libuv and V8 against `node`. `config.gypi` records
+`node_wasmos`, so node-gyp, which reads it from `/usr/include/node` (npm's `nodedir`) and
+otherwise from `process.config`, builds addons for this target and not for RV64.
+
 Not yet: ICU (`--without-intl`), the inspector, Node's startup snapshot and code cache (they
 need the target `node` to run at build time), the bundled libffi (`node:ffi`), Temporal (Rust),
 npm and corepack.
@@ -121,6 +127,25 @@ def host_env(env: dict[str, str]) -> list[str]:
     return ["-Dhost_os=mac"]
 
 
+def record_wasmos_variable() -> None:
+    """Put `node_wasmos` in `config.gypi`: `-D` reaches only this build, and `config.gypi` is
+    what addons are built with (installed in `/usr/include/node`, and `process.config`).
+
+    The Makefiles configure generated already have the variable. They are remade when
+    `config.gypi` is newer, by a command that fails (it runs `configure.py` with gyp's
+    arguments), so the file keeps its time."""
+    config = SRC / "config.gypi"
+    text = config.read_text(encoding="utf-8")
+    if '"node_wasmos"' in text:
+        return
+    head = '"variables": {'
+    if head not in text:
+        raise SystemExit(f"{config}: no variables block")
+    stat = config.stat()
+    config.write_text(text.replace(head, head + '\n    "node_wasmos": 1,', 1), encoding="utf-8")
+    os.utime(config, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+
+
 def main() -> None:
     BUILD.mkdir(parents=True, exist_ok=True)
     patch_source()
@@ -134,6 +159,7 @@ def main() -> None:
 
     # Node builds in its source tree (out/).
     run([sys.executable, "configure.py", *CONFIGURE_FLAGS, *extra], cwd=SRC, env=env)
+    record_wasmos_variable()
 
     run(["make", "-C", "out", f"-j{JOBS}", "node"], cwd=SRC, env=env)
 
