@@ -1,7 +1,7 @@
 [package]
 name = "musl"
 version = "1.2.5"
-rev = 0
+rev = 1
 kind = "runtime"
 description = "musl 1.2.5 dynamic C library (libc.so / ld-musl-wasm64.so.1) for wasm64-submilli-linux-musl"
 license = "MIT"
