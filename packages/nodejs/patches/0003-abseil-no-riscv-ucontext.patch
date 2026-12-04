@@ -1,0 +1,17 @@
+diff --git a/deps/v8/third_party/abseil-cpp/absl/debugging/internal/examine_stack.cc b/deps/v8/third_party/abseil-cpp/absl/debugging/internal/examine_stack.cc
+index cc24ebd0..c77d24ea 100644
+--- a/deps/v8/third_party/abseil-cpp/absl/debugging/internal/examine_stack.cc
++++ b/deps/v8/third_party/abseil-cpp/absl/debugging/internal/examine_stack.cc
+@@ -162,7 +162,11 @@ void* GetProgramCounter(void* const vuc) {
+ #ifdef __linux__
+   if (vuc != nullptr) {
+     ucontext_t* context = reinterpret_cast<ucontext_t*>(vuc);
+-#if defined(__aarch64__)
++#if defined(__wasm__)
++    // wasmos: a signal frame holds no program counter of WebAssembly code.
++    (void)context;
++    return nullptr;
++#elif defined(__aarch64__)
+     return reinterpret_cast<void*>(context->uc_mcontext.pc);
+ #elif defined(__alpha__)
+     return reinterpret_cast<void*>(context->uc_mcontext.sc_pc);

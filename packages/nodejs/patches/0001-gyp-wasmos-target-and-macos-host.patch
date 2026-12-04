@@ -1,0 +1,169 @@
+diff --git a/common.gypi b/common.gypi
+index 71840b13..7272a0cf 100644
+--- a/common.gypi
++++ b/common.gypi
+@@ -1,6 +1,9 @@
+ {
+   'variables': {
+     'configuring_node%': 0,
++    # wasmos: the target is wasm64-submilli-linux-musl, and V8 generates RV64
++    # code for it (target_arch riscv64). The C++ is WebAssembly, not RV64.
++    'node_wasmos%': 0,
+     'asan%': 0,
+     'ubsan%': 0,
+     'visibility%': 'hidden',          # V8's visibility setting
+@@ -672,10 +675,13 @@
+                 'cflags': [ '-m64', '-march=z14' ],
+                 'ldflags': [ '-m64', '-march=z14' ],
+               }],
+-              [ 'target_arch=="riscv64" and OS=="linux"', {
++              [ 'target_arch=="riscv64" and OS=="linux" and node_wasmos==0', {
+                 'cflags': [ '-march=rv64gc' ],
+                 'ldflags': [ '-march=rv64gc' ],
+               }],
++              [ 'node_wasmos==1', {
++                'ldflags': [ '-static' ],
++              }],
+             ],
+           }],
+         ],
+@@ -696,7 +702,7 @@
+           # image too. Every object in a PIE must be built with `-fPIC` or
+           # `-fPIE`. PIE flags should not apply to shared library objects,
+           # like addons. `--fully-static` uses `-static-pie`, see configure.py.
+-          [ 'OS=="linux" and configuring_node', {
++          [ 'OS=="linux" and configuring_node and node_wasmos==0', {
+             'target_conditions': [
+               ['_type=="executable"', {
+                 'ldflags': [ '-pie' ],
+diff --git a/node.gyp b/node.gyp
+index 5334b8a7..cc1c8bc5 100644
+--- a/node.gyp
++++ b/node.gyp
+@@ -578,7 +578,7 @@
+           '-Wl,-bnoerrmsg',
+         ],
+       }],
+-      ['OS=="linux" and clang==1', {
++      ['OS=="linux" and clang==1 and node_wasmos==0', {
+         'libraries': ['-latomic'],
+       }],
+     ],
+diff --git a/tools/v8_gypfiles/toolchain.gypi b/tools/v8_gypfiles/toolchain.gypi
+index 3676848d..1a78bf8e 100644
+--- a/tools/v8_gypfiles/toolchain.gypi
++++ b/tools/v8_gypfiles/toolchain.gypi
+@@ -294,6 +294,14 @@
+           '__riscv_xlen=64',
+           'CAN_USE_FPU_INSTRUCTIONS'
+         ],
++        'conditions': [
++          # wasmos: the RV64 code runs on the kernel of wasm64-submilli-linux-musl
++          # and calls WebAssembly (wasmos docs/abi.md section 12). Both toolsets:
++          # mksnapshot generates the builtins.
++          ['node_wasmos==1', {
++            'defines': [ 'V8_TARGET_WASMOS=1' ],
++          }],
++        ],
+       }],
+       ['v8_target_arch=="loong64"', {
+         'defines': [
+diff --git a/tools/v8_gypfiles/v8.gyp b/tools/v8_gypfiles/v8.gyp
+index f654365a..6d96b3f6 100644
+--- a/tools/v8_gypfiles/v8.gyp
++++ b/tools/v8_gypfiles/v8.gyp
+@@ -404,6 +404,18 @@
+       'target_name': 'v8_snapshot',
+       'type': 'static_library',
+       'toolsets': ['target'],
++      'variables': {
++        'conditions': [
++          # wasmos: the blob is RV64 code that the WebAssembly assembler cannot
++          # take. Name it so that it is not compiled; embedded_s_to_c below
++          # turns it into C.
++          ['node_wasmos==1', {
++            'embedded_src_ext': 'S.in',
++          }, {
++            'embedded_src_ext': 'S',
++          }],
++        ],
++      },
+       'sources': [
+         '<(V8_ROOT)/src/init/setup-isolate-deserialize.cc',
+       ],
+@@ -428,7 +440,7 @@
+               '--target_arch=<(v8_target_arch)',
+               '--startup_src', '<(INTERMEDIATE_DIR)/snapshot.cc',
+               '--embedded_variant', 'Default',
+-              '--embedded_src', '<(INTERMEDIATE_DIR)/embedded.S',
++              '--embedded_src', '<(INTERMEDIATE_DIR)/embedded.<(embedded_src_ext)',
+             ],
+           },
+           'inputs': [
+@@ -436,7 +448,7 @@
+           ],
+           'outputs': [
+             '<(INTERMEDIATE_DIR)/snapshot.cc',
+-            '<(INTERMEDIATE_DIR)/embedded.S',
++            '<(INTERMEDIATE_DIR)/embedded.<(embedded_src_ext)',
+           ],
+           'process_outputs_as_sources': 1,
+           'conditions': [
+@@ -533,6 +545,28 @@
+         ['node_shared_abseil=="false"', {
+           'dependencies': ['abseil.gyp:abseil'],
+         }],
++        ['node_wasmos==1', {
++          'actions': [
++            {
++              'action_name': 'embedded_s_to_c',
++              'message': 'generating: >@(_outputs)',
++              'inputs': [
++                '<(V8_ROOT)/tools/snapshot/embedded_s_to_c.py',
++                '<(INTERMEDIATE_DIR)/embedded.S.in',
++              ],
++              'outputs': [
++                '<(INTERMEDIATE_DIR)/embedded.c',
++              ],
++              'process_outputs_as_sources': 1,
++              'action': [
++                '<(python)',
++                '<(V8_ROOT)/tools/snapshot/embedded_s_to_c.py',
++                '<(INTERMEDIATE_DIR)/embedded.S.in',
++                '<(INTERMEDIATE_DIR)/embedded.c',
++              ],
++            },
++          ],
++        }],
+         ['OS=="win" and clang==1', {
+           'actions': [
+             {
+@@ -1413,7 +1447,8 @@
+         # Platforms that don't have Compare-And-Swap (CAS) support need to link atomic library
+         # to implement atomic memory access.
+         # Clang needs it for some atomic operations (https://clang.llvm.org/docs/Toolchain.html#atomics-library).
+-        ['(OS=="linux" and clang==1) or (v8_current_cpu in ["mips64", "mips64el", "arm", "riscv64", "loong64"])', {
++        # wasmos: WebAssembly has the atomics and the toolchain no libatomic.
++        ['((OS=="linux" and clang==1) or (v8_current_cpu in ["mips64", "mips64el", "arm", "riscv64", "loong64"])) and node_wasmos==0', {
+           'link_settings': {
+             'libraries': ['-latomic', ],
+           },
+@@ -1530,9 +1565,15 @@
+           ],
+         }],
+         ['OS=="linux" or OS=="openharmony"', {
+-          'sources': [
+-            '<(V8_ROOT)/src/base/debug/stack_trace_posix.cc',
+-            '<(V8_ROOT)/src/base/platform/platform-linux.cc',
++          # wasmos: a Linux target built on a macOS host. The host toolset takes
++          # platform-darwin.cc from the "mac" branch below instead.
++          'target_conditions': [
++            ['_toolset=="target" or host_os!="mac"', {
++              'sources': [
++                '<(V8_ROOT)/src/base/debug/stack_trace_posix.cc',
++                '<(V8_ROOT)/src/base/platform/platform-linux.cc',
++              ],
++            }],
+           ],
+           'link_settings': {
+             'libraries': [

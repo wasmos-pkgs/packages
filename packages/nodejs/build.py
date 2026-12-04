@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+"""Cross-compile Node.js for `wasm64-submilli-linux-musl`, with V8's JIT emitting RV64 code.
+
+Node and V8 are WebAssembly. V8 is built for `target_cpu=riscv64` without its simulator: the
+code it generates, the builtins included, is RV64GC in memory mapped executable, and the kernel
+runs it (wasmos `docs/abi.md` section 12). C++ calls generated code through the gates `postlink`
+writes; generated code calls C++ through function-table indices. `--jitless` is a run-time
+flag, so this one binary runs either way.
+
+The patches (`patches/*.patch`, applied in name order) say what differs from a riscv64 Linux
+build; each hunk carries a `wasmos:` comment. In short:
+
+- V8 takes the host to be riscv64 when compiling for wasm64 (`V8_HOST_WASMOS`), so there is no
+  simulator and no RISC-V inline assembly; `V8_TARGET_WASMOS` marks the calling conventions of
+  the target in the code generator, which also runs in mksnapshot on the build machine.
+- mksnapshot's embedded builtins are RV64 code; they are linked as data and copied into
+  executable memory at start.
+- libuv, llhttp and abseil: thread start through a typed trampoline, no undici-only Wasm hooks,
+  no RISC-V `ucontext`.
+- gyp: no `-march`, `-pie` or `-latomic` for the target; a macOS build machine builds the host
+  tools with Apple's sources (`host_os=mac`).
+
+Not yet: ICU (`--without-intl`), the inspector, Node's startup snapshot and code cache (they
+need the target `node` to run at build time), the bundled libffi (`node:ffi`), Temporal (Rust),
+npm and corepack.
+"""
+
+from __future__ import annotations
+
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+
+PKG_DIR = pathlib.Path(__file__).resolve().parent
+SRC = pathlib.Path(os.environ["WASMOS_SRC"])
+BUILD = pathlib.Path(os.environ["WASMOS_BUILD"])
+DESTDIR = pathlib.Path(os.environ["WASMOS_DESTDIR"])
+TOOLCHAIN = pathlib.Path(os.environ["WASMOS_TOOLCHAIN"])
+JOBS = os.environ.get("WASMOS_JOBS", str(os.cpu_count() or 4))
+CROSS_BIN = TOOLCHAIN / "bin"
+TRIPLE = "wasm64-submilli-linux-musl"
+VERSION = "26.14.0"
+
+CONFIGURE_FLAGS = [
+    "--dest-os=linux",
+    "--dest-cpu=riscv64",
+    "--cross-compiling",
+    "--without-node-snapshot",
+    "--without-node-code-cache",
+    "--without-intl",
+    "--without-inspector",
+    "--without-npm",
+    "--without-lief",
+    "--without-ffi",
+    "--openssl-no-asm",
+    "--v8-disable-temporal-support",
+    "--prefix=/usr",
+    "-Dnode_wasmos=1",
+]
+
+# A macOS build machine compiles the host tools (mksnapshot, torque, node_js2c) with Apple's
+# toolchain under gyp's "linux" flavour: drop the GNU linker flags it does not know, link
+# CoreFoundation for abseil, and make full archives (ld64 reads no thin ones).
+HOST_CC_MAC = """#!/bin/sh
+for a do
+  shift
+  case "$a" in
+    -Wl,--start-group|-Wl,--end-group|-rdynamic|-Wl,-z,*|-Wl,--whole-archive|-Wl,--no-whole-archive|-Wl,--as-needed|-Wl,--no-as-needed|-lrt|-ldl|-Wl,-Bsymbolic*|-Wl,--export-dynamic) continue ;;
+  esac
+  set -- "$@" "$a"
+done
+case " $* " in
+  *" -c "*) exec {cc} "$@" ;;
+  *) exec {cc} "$@" -framework CoreFoundation ;;
+esac
+"""
+HOST_AR_MAC = """#!/bin/sh
+op="$1"; shift
+case "$op" in *T*) op=$(printf %s "$op" | tr -d T) ;; esac
+exec {ar} "$op" "$@"
+"""
+
+
+def run(cmd: list[str], **kw) -> None:
+    print("+ " + " ".join(cmd), flush=True)
+    subprocess.run(cmd, check=True, **kw)
+
+
+def patch_source() -> None:
+    stamp = SRC / ".wasmos-patched"
+    if stamp.exists():
+        return
+    for patch in sorted((PKG_DIR / "patches").glob("*.patch")):
+        run(["patch", "-p1", "--forward", "--batch", "-i", str(patch)], cwd=SRC)
+    stamp.write_text("ok\n", encoding="utf-8")
+
+
+def host_env(env: dict[str, str]) -> list[str]:
+    """Set the host compilers; returns extra configure arguments."""
+    if sys.platform != "darwin":
+        env.setdefault("CC_host", "cc")
+        env.setdefault("CXX_host", "c++")
+        env.setdefault("AR_host", "ar")
+        return []
+    wrap = BUILD / "hostwrap"
+    wrap.mkdir(parents=True, exist_ok=True)
+    for name, text in (
+        ("host-cc", HOST_CC_MAC.format(cc="clang")),
+        ("host-cxx", HOST_CC_MAC.format(cc="clang++")),
+        ("host-ar", HOST_AR_MAC.format(ar=TOOLCHAIN / "llvm/bin/llvm-ar")),
+    ):
+        path = wrap / name
+        path.write_text(text, encoding="utf-8")
+        path.chmod(0o755)
+    env["CC_host"] = str(wrap / "host-cc")
+    env["CXX_host"] = str(wrap / "host-cxx")
+    env["AR_host"] = str(wrap / "host-ar")
+    return ["-Dhost_os=mac"]
+
+
+def main() -> None:
+    BUILD.mkdir(parents=True, exist_ok=True)
+    patch_source()
+
+    env = os.environ.copy()
+    env["CC"] = str(CROSS_BIN / f"{TRIPLE}-clang")
+    env["CXX"] = str(CROSS_BIN / f"{TRIPLE}-clang++")
+    env["AR"] = str(CROSS_BIN / f"{TRIPLE}-ar")
+    env["RANLIB"] = str(CROSS_BIN / f"{TRIPLE}-ranlib")
+    extra = host_env(env)
+
+    # Node builds in its source tree (out/).
+    run([sys.executable, "configure.py", *CONFIGURE_FLAGS, *extra], cwd=SRC, env=env)
+
+    run(["make", "-C", "out", f"-j{JOBS}", "node"], cwd=SRC, env=env)
+
+    node = SRC / "out/Release/node"
+    if node.read_bytes()[:4] != b"\x00asm":
+        raise SystemExit(f"{node} is not a WebAssembly module")
+    run(
+        [sys.executable, "tools/install.py", "install", "--dest-dir", str(DESTDIR), "--prefix", "/usr"],
+        cwd=SRC,
+        env=env,
+    )
+    for extra_dir in (DESTDIR / "usr/share/doc", DESTDIR / "usr/share/man", DESTDIR / "usr/share/systemtap"):
+        if extra_dir.exists():
+            shutil.rmtree(extra_dir)
+
+    installed = DESTDIR / "usr/bin/node"
+    if not installed.is_file():
+        raise SystemExit("Expected /usr/bin/node was not installed")
+    run(
+        [
+            str(CROSS_BIN / f"{TRIPLE}-strip"),
+            "--strip-debug",
+            "--keep-section=submilli.target",
+            "--keep-section=submilli.fork_exports",
+            "--keep-section=name",
+            str(installed),
+        ]
+    )
+    installed.chmod(0o755)
+    print(f"Built node-{VERSION} -> {installed} ({installed.stat().st_size} bytes)", flush=True)
+
+
+if __name__ == "__main__":
+    main()

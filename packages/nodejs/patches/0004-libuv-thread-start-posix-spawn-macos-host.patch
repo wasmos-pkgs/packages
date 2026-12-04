@@ -1,0 +1,200 @@
+diff --git a/deps/uv/src/unix/process.c b/deps/uv/src/unix/process.c
+index 539e7d94..9e624a5d 100644
+--- a/deps/uv/src/unix/process.c
++++ b/deps/uv/src/unix/process.c
+@@ -55,6 +55,18 @@
+ extern char **environ;
+ #endif
+ 
++/* wasmos (wasm64-submilli-linux-musl): start children with posix_spawn, which
++ * the kernel implements without copying the process (wasmos docs/abi.md
++ * section 9). A fork() under V8's generated code, which is RV64 code, is
++ * refused unless every module is linked with --dyncall-may-fork (section 12.6). */
++#if defined(__wasm__)
++# include <spawn.h>
++# include <paths.h>
++# define UV__USE_POSIX_SPAWN 1
++#elif defined(__APPLE__)
++# define UV__USE_POSIX_SPAWN 1
++#endif
++
+ #if defined(__linux__) || \
+     defined(__GNU__)
+ # include <grp.h>
+@@ -417,7 +429,7 @@ static void uv__process_child_init(const uv_process_options_t* options,
+ }
+ 
+ 
+-#if defined(__APPLE__)
++#if defined(UV__USE_POSIX_SPAWN)
+ typedef struct uv__posix_spawn_fncs_tag {
+   struct {
+     int (*addchdir_np)(const posix_spawn_file_actions_t *, const char *);
+@@ -430,14 +442,31 @@ static uv__posix_spawn_fncs_t posix_spawn_fncs;
+ static int posix_spawn_can_use_setsid;
+ 
+ 
++#if defined(__wasm__)
++/* musl's prototype is not const; a call through a pointer of another type
++ * traps in WebAssembly, so call it from a function of the right type. */
++static int uv__spawn_addchdir_np(const posix_spawn_file_actions_t* actions,
++                                 const char* path) {
++  return posix_spawn_file_actions_addchdir_np(
++      (posix_spawn_file_actions_t*) actions, path);
++}
++#endif
++
+ static void uv__spawn_init_posix_spawn_fncs(void) {
++#if defined(__wasm__)
++  posix_spawn_fncs.file_actions.addchdir_np = uv__spawn_addchdir_np;
++#else
+   /* Try to locate all non-portable functions at runtime */
+   posix_spawn_fncs.file_actions.addchdir_np =
+     dlsym(RTLD_DEFAULT, "posix_spawn_file_actions_addchdir_np");
++#endif
+ }
+ 
+ 
+ static void uv__spawn_init_can_use_setsid(void) {
++#if defined(__wasm__)
++  posix_spawn_can_use_setsid = 1;
++#else
+   int which[] = {CTL_KERN, KERN_OSRELEASE};
+   unsigned major;
+   unsigned minor;
+@@ -454,6 +483,7 @@ static void uv__spawn_init_can_use_setsid(void) {
+     return;
+ 
+   posix_spawn_can_use_setsid = (major >= 19);  /* macOS Catalina */
++#endif
+ }
+ 
+ 
+@@ -500,9 +530,16 @@ static int uv__spawn_set_posix_spawn_attrs(
+    *    spawn-sigmask in attributes
+    * 4) POSIX_SPAWN_SETSID: Make the process a new session leader if a detached
+    *    session was requested. */
++#if defined(__wasm__)
++  /* No POSIX_SPAWN_CLOEXEC_DEFAULT: as on Linux, libuv opens its descriptors
++   * close-on-exec, and the kernel closes those after the actions. */
++  flags = POSIX_SPAWN_SETSIGDEF |
++          POSIX_SPAWN_SETSIGMASK;
++#else
+   flags = POSIX_SPAWN_CLOEXEC_DEFAULT |
+           POSIX_SPAWN_SETSIGDEF |
+           POSIX_SPAWN_SETSIGMASK;
++#endif
+   if (options->flags & UV_PROCESS_DETACHED) {
+     /* If running on a version of macOS where this flag is not supported,
+      * revert back to the fork/exec flow. Otherwise posix_spawn will
+@@ -619,7 +656,12 @@ static int uv__spawn_set_posix_spawn_file_actions(
+     }
+ 
+     if (fd == use_fd)
++#if defined(__wasm__)
++        /* dup2 onto itself clears close-on-exec (docs/abi.md section 9). */
++        err = posix_spawn_file_actions_adddup2(actions, fd, fd);
++#else
+         err = posix_spawn_file_actions_addinherit_np(actions, fd);
++#endif
+     else
+         err = posix_spawn_file_actions_adddup2(actions, use_fd, fd);
+     assert(err != ENOSYS);
+@@ -869,7 +911,7 @@ static int uv__spawn_and_init_child(
+   int exec_errorno;
+   ssize_t r;
+ 
+-#if defined(__APPLE__)
++#if defined(UV__USE_POSIX_SPAWN)
+   uv_once(&posix_spawn_init_once, uv__spawn_init_posix_spawn);
+ 
+   /* Special child process spawn case for macOS Big Sur (11.0) onwards
+diff --git a/deps/uv/src/unix/thread.c b/deps/uv/src/unix/thread.c
+index 001b6d74..ad1c80b9 100644
+--- a/deps/uv/src/unix/thread.c
++++ b/deps/uv/src/unix/thread.c
+@@ -135,6 +135,25 @@ int uv_thread_detach(uv_thread_t *tid) {
+ }
+ 
+ 
++#if defined(__wasm__)
++/* wasmos: a call through a function pointer checks the function's type in
++ * WebAssembly, so `entry` cannot be passed to pthread_create as a
++ * `void* (*)(void*)`. Start the thread in a function of that type instead. */
++struct uv__thread_start {
++  void (*entry)(void* arg);
++  void* arg;
++};
++
++static void* uv__thread_start(void* p) {
++  struct uv__thread_start start;
++
++  start = *(struct uv__thread_start*) p;
++  uv__free(p);
++  start.entry(start.arg);
++  return NULL;
++}
++#endif
++
+ int uv_thread_create_ex(uv_thread_t* tid,
+                         const uv_thread_options_t* params,
+                         void (*entry)(void *arg),
+@@ -177,8 +196,26 @@ int uv_thread_create_ex(uv_thread_t* tid,
+       abort();
+   }
+ 
++#if defined(__wasm__)
++  {
++    struct uv__thread_start* start;
++
++    (void) f;
++    start = uv__malloc(sizeof(*start));
++    if (start == NULL) {
++      err = ENOMEM;
++    } else {
++      start->entry = entry;
++      start->arg = arg;
++      err = pthread_create(tid, attr, uv__thread_start, start);
++      if (err != 0)
++        uv__free(start);
++    }
++  }
++#else
+   f.in = entry;
+   err = pthread_create(tid, attr, f.out, arg);
++#endif
+ 
+   if (attr != NULL)
+     pthread_attr_destroy(attr);
+diff --git a/deps/uv/uv.gyp b/deps/uv/uv.gyp
+index 760a3cdb..a5552897 100644
+--- a/deps/uv/uv.gyp
++++ b/deps/uv/uv.gyp
+@@ -279,9 +279,24 @@
+           ]
+         }],
+         [ 'OS=="linux" or OS=="openharmony"', {
+-          'defines': [ '_GNU_SOURCE' ],
+-          'sources': [
+-            '<@(uv_sources_linux)',
++          # wasmos: a Linux target built on a macOS host. The host toolset
++          # (node_js2c) gets libuv's Apple sources instead.
++          'target_conditions': [
++            ['_toolset=="target" or host_os!="mac"', {
++              'defines': [ '_GNU_SOURCE' ],
++              'sources': [
++                '<@(uv_sources_linux)',
++              ],
++            }, {
++              'sources': [
++                '<@(uv_sources_apple)',
++                '<@(uv_sources_bsd_common)',
++              ],
++              'defines': [
++                '_DARWIN_USE_64_BIT_INODE=1',
++                '_DARWIN_UNLIMITED_SELECT=1',
++              ],
++            }],
+           ],
+           'link_settings': {
+             'libraries': [ '-ldl', '-lrt' ],
