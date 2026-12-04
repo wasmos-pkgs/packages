@@ -103,7 +103,8 @@ def host_env(env: dict[str, str]) -> list[str]:
         env.setdefault("CC_host", "cc")
         env.setdefault("CXX_host", "c++")
         env.setdefault("AR_host", "ar")
-        return []
+        # The patched gyp files test `host_os`, which configure leaves unset.
+        return ["-Dhost_os=linux"]
     wrap = BUILD / "hostwrap"
     wrap.mkdir(parents=True, exist_ok=True)
     for name, text in (
