@@ -216,10 +216,11 @@ extend_int (const ffi_type *type, uint64_t value)
   return load_int (type, &value);
 }
 
-/* Where one variadic argument lies in the argument buffer: every argument is aligned
-   to its own alignment and to at least 4, and an integer narrower than 32 bits takes
-   32. A float is a double there, as C promotes it; one that is the single member of a
-   struct stays a float.  */
+/* Where one variadic argument lies in the argument buffer (ABI 2.2): every argument
+   takes an 8-byte slot aligned to 8, a long double 16 bytes aligned to 16. An integer
+   narrower than 64 bits is sign-extended in its slot, as an LP64 register holds it. A
+   float is a double there, as C promotes it; one that is the single member of a struct
+   stays a float, in the low 4 bytes of its slot.  */
 static size_t
 va_place (kind k, const ffi_type *type, size_t *offset)
 {
@@ -227,12 +228,6 @@ va_place (kind k, const ffi_type *type, size_t *offset)
 
   switch (k)
     {
-    case K_I32:
-      size = align = 4;
-      break;
-    case K_F32:
-      size = align = type->type == FFI_TYPE_FLOAT ? 8 : 4;
-      break;
     case K_F128:
       size = align = 16;
       break;
@@ -469,7 +464,7 @@ ffi_call (ffi_cif *cif, void (*fn) (void), void *rvalue, void **avalue)
             {
             case K_I32:
               {
-                uint32_t word = (uint32_t) load_int (scalar, value);
+                int64_t word = (int32_t) (uint32_t) load_int (scalar, value);
                 memcpy (slot, &word, sizeof word);
                 break;
               }
