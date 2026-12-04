@@ -25,8 +25,8 @@ build; each hunk carries a `wasmos:` comment. In short:
 `node` is a position-independent executable, the compiler's default, so it exports its symbols
 and `process.dlopen` loads addons: a `.node` file is a WebAssembly side module (wasmos
 `docs/abi.md` section 13) that binds N-API, libuv and V8 against `node`. `config.gypi` records
-`node_wasmos`, so node-gyp, which reads it from `/usr/include/node` (npm's `nodedir`) and
-otherwise from `process.config`, builds addons for this target and not for RV64.
+`node_wasmos`, so node-gyp, which reads it from `/usr/include/node`
+(`--use-prefix-to-find-headers`), builds addons for this target and not for RV64.
 
 Not yet: ICU (`--without-intl`), the inspector, Node's startup snapshot and code cache (they
 need the target `node` to run at build time), the bundled libffi (`node:ffi`), Temporal (Rust),
@@ -65,6 +65,9 @@ CONFIGURE_FLAGS = [
     "--openssl-no-asm",
     "--v8-disable-temporal-support",
     "--prefix=/usr",
+    # node-gyp builds addons against `/usr/include/node` (this package's headers and
+    # `config.gypi`) instead of downloading upstream's, made for another target.
+    "--use-prefix-to-find-headers",
     "-Dnode_wasmos=1",
 ]
 

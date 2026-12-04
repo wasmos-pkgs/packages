@@ -35,10 +35,8 @@ def main() -> None:
     for pattern in ("*.cmd", "*.bat", "*.ps1"):
         for shim in dest.rglob(pattern):
             shim.unlink()
-    # npm's builtin config. wpkg updates npm, so no registry check for a newer one on every run.
-    # node-gyp builds addons against the nodejs package's headers and `config.gypi` in
-    # `/usr/include/node`; without `nodedir` it would download upstream's, made for another target.
-    (dest / "npmrc").write_text("update-notifier=false\nnodedir=/usr\n", encoding="utf-8")
+    # npm's builtin config: wpkg updates npm, so no registry check for a newer one on every run.
+    (dest / "npmrc").write_text("update-notifier=false\n", encoding="utf-8")
     launcher("npm", "npm-cli.js")
     launcher("npx", "npx-cli.js")
     print(f"Installed npm -> /{MODULE}", flush=True)
