@@ -28,7 +28,7 @@ and `process.dlopen` loads addons: a `.node` file is a WebAssembly side module (
 `node_wasmos`, so node-gyp, which reads it from `/usr/include/node`
 (`--use-prefix-to-find-headers`), builds addons for this target and not for RV64.
 
-Not yet: ICU (`--without-intl`), the inspector, Node's startup snapshot and code cache (they
+Not yet: the inspector, Node's startup snapshot and code cache (they
 need the target `node` to run at build time), the bundled libffi (`node:ffi`), Temporal (Rust),
 npm and corepack.
 """
@@ -57,7 +57,6 @@ CONFIGURE_FLAGS = [
     "--cross-compiling",
     "--without-node-snapshot",
     "--without-node-code-cache",
-    "--without-intl",
     "--without-inspector",
     "--without-npm",
     "--without-lief",
