@@ -28,7 +28,11 @@ and `process.dlopen` loads addons: a `.node` file is a WebAssembly side module (
 `node_wasmos`, so node-gyp, which reads it from `/usr/include/node`
 (`--use-prefix-to-find-headers`), builds addons for this target and not for RV64.
 
-Not yet: the inspector, Node's startup snapshot and code cache (they
+The inspector (`node:inspector`, `--inspect`) is built. Its CPU profiler samples on `SIGPROF`;
+a wasmos signal frame holds no RV64 registers, so a sample walks the JS stack from the last exit
+frame, bounded below by the handler's own stack (patch 0010).
+
+Not yet: Node's startup snapshot and code cache (they
 need the target `node` to run at build time), the bundled libffi (`node:ffi`), Temporal (Rust),
 npm and corepack.
 """
@@ -57,7 +61,6 @@ CONFIGURE_FLAGS = [
     "--cross-compiling",
     "--without-node-snapshot",
     "--without-node-code-cache",
-    "--without-inspector",
     "--without-npm",
     "--without-lief",
     "--without-ffi",

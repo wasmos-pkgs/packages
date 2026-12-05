@@ -1,0 +1,17 @@
+--- a/deps/v8/src/libsampler/sampler.cc
++++ b/deps/v8/src/libsampler/sampler.cc
+@@ -469,8 +469,13 @@
+   state->lr = reinterpret_cast<void*>(ucontext->uc_mcontext.gregs[14]);
+ #elif V8_HOST_WASMOS
+   // wasmos: the signal frame holds no RV64 registers, and WebAssembly code
+-  // has none to sample. The state stays empty.
++  // has none to sample, so pc and fp stay empty. A handler runs on the C stack
++  // the RV64 code and WebAssembly share, below every frame of the code it
++  // interrupted: its own stack bounds the walk, which starts from the last exit
++  // frame or fast C call (an empty sp would admit any address below the entry).
+   (void)mcontext;
++  volatile char here = 0;
++  state->sp = const_cast<char*>(&here);
+ #elif V8_HOST_ARCH_RISCV64 || V8_HOST_ARCH_RISCV32
+   // Spec CH.25 RISC-V Assembly Programmer’s Handbook
+   state->pc = reinterpret_cast<void*>(mcontext.__gregs[REG_PC]);
