@@ -23,6 +23,11 @@ build; each hunk carries a `wasmos:` comment. In short:
   tools with Apple's sources (`host_os=mac`).
 - V8 gives `mmap` no random address hints (patch 0011): its RISC-V hints span 1 TiB, and under a
   task size that large they scatter heap pages until no gap is left for a 4 GiB reservation.
+- V8's WebAssembly trap handler is on (patch 0012), as on riscv64 Linux: the kernel gives a
+  `SIGSEGV` handler the registers of the RV64 code that faulted, and takes back the pc the
+  handler sets. Without it, Wasm code checks bounds against a per-isolate copy of the memory
+  size, which another isolate's `memory.grow` of a shared memory updates only at its next
+  interrupt check, so a thread could trap on memory another thread had just grown.
 
 `node` is a position-independent executable, the compiler's default, so it exports its symbols
 and `process.dlopen` loads addons: a `.node` file is a WebAssembly side module (wasmos

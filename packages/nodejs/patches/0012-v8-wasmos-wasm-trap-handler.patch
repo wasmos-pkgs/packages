@@ -1,0 +1,55 @@
+diff --git a/deps/v8/src/trap-handler/trap-handler.h b/deps/v8/src/trap-handler/trap-handler.h
+--- a/deps/v8/src/trap-handler/trap-handler.h
++++ b/deps/v8/src/trap-handler/trap-handler.h
+@@ -46,9 +46,10 @@
+ #elif V8_TARGET_ARCH_LOONG64 && V8_HOST_ARCH_X64 && V8_OS_LINUX
+ #define V8_TRAP_HANDLER_VIA_SIMULATOR
+ #define V8_TRAP_HANDLER_SUPPORTED true
+-// RISCV64 (non-simulator) on Linux.
++// RISCV64 (non-simulator) on Linux. On wasmos the generated code is RV64 too,
++// and the kernel gives the handler its registers (wasmos docs/abi.md 12.8).
+ #elif V8_TARGET_ARCH_RISCV64 && V8_HOST_ARCH_RISCV64 && V8_OS_LINUX && \
+-    !V8_OS_ANDROID && !V8_HOST_WASMOS
++    !V8_OS_ANDROID
+ #define V8_TRAP_HANDLER_SUPPORTED true
+ // RISCV64 simulator on x64 on Linux
+ #elif V8_TARGET_ARCH_RISCV64 && V8_HOST_ARCH_X64 && V8_OS_LINUX
+diff --git a/deps/v8/src/trap-handler/handler-inside-posix.cc b/deps/v8/src/trap-handler/handler-inside-posix.cc
+--- a/deps/v8/src/trap-handler/handler-inside-posix.cc
++++ b/deps/v8/src/trap-handler/handler-inside-posix.cc
+@@ -52,6 +52,15 @@
+ 
+ #if V8_OS_LINUX && V8_HOST_ARCH_ARM64
+ #define CONTEXT_REG(reg, REG) &uc->uc_mcontext.regs[REG]
++#elif V8_HOST_WASMOS
++// wasmos: the handler itself is WebAssembly, so its ucontext has no RISC-V
++// registers. For a fault of RV64 code the kernel puts the code's registers in
++// a block, riscv64 Linux's __gregs (pc, then x1..x31), and the fourth word of
++// uc_mcontext points at it. It takes them back when the handler returns, so
++// the code goes on from them (wasmos docs/abi.md 12.8).
++#define WASMOS_RV64_GREGS() \
++  (reinterpret_cast<uintptr_t**>(&uc->uc_mcontext)[3])
++#define CONTEXT_REG(reg, REG) &WASMOS_RV64_GREGS()[REG]
+ #elif V8_OS_LINUX && (V8_HOST_ARCH_LOONG64 || V8_HOST_ARCH_RISCV64)
+ #define CONTEXT_REG(reg, REG) &uc->uc_mcontext.__gregs[REG]
+ #elif V8_OS_LINUX
+@@ -72,6 +81,8 @@
+ #define CONTEXT_PC() &uc->uc_mcontext->__ss.__pc
+ #elif V8_OS_LINUX && V8_HOST_ARCH_LOONG64
+ #define CONTEXT_PC() &uc->uc_mcontext.__pc
++#elif V8_HOST_WASMOS
++#define CONTEXT_PC() &WASMOS_RV64_GREGS()[0]
+ #elif V8_OS_LINUX && V8_HOST_ARCH_RISCV64
+ #define CONTEXT_PC() &uc->uc_mcontext.__gregs[REG_PC]
+ #endif
+@@ -146,6 +157,10 @@
+     UnmaskOobSignalScope unmask_oob_signal;
+ 
+     ucontext_t* uc = reinterpret_cast<ucontext_t*>(context);
++#if V8_HOST_WASMOS
++    // Not a fault of RV64 code, so not one of generated Wasm code.
++    if (WASMOS_RV64_GREGS() == nullptr) return false;
++#endif
+ #if V8_HOST_ARCH_X64
+     auto* context_ip = CONTEXT_REG(rip, RIP);
+ #elif V8_HOST_ARCH_ARM64
