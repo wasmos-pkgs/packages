@@ -21,6 +21,8 @@ build; each hunk carries a `wasmos:` comment. In short:
   of a Linux build machine, does not emit by itself.
 - gyp: no `-march`, `-pie` or `-latomic` for the target; a macOS build machine builds the host
   tools with Apple's sources (`host_os=mac`).
+- V8 gives `mmap` no random address hints (patch 0011): its RISC-V hints span 1 TiB, and under a
+  task size that large they scatter heap pages until no gap is left for a 4 GiB reservation.
 
 `node` is a position-independent executable, the compiler's default, so it exports its symbols
 and `process.dlopen` loads addons: a `.node` file is a WebAssembly side module (wasmos
