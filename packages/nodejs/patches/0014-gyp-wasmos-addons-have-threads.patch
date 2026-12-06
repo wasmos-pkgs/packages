@@ -1,0 +1,16 @@
+diff --git a/common.gypi b/common.gypi
+--- a/common.gypi
++++ b/common.gypi
+@@ -536,6 +536,12 @@
+             'xcode_settings': {'OTHER_LDFLAGS': ['-fsanitize=undefined']},
+           }],
+         ],
++      }],
++      # wasmos: the target is WebAssembly with threads. node-addon-api takes a
++      # __wasm__ build without Emscripten's pthreads for one without, and leaves
++      # out ThreadSafeFunction and AsyncWorker, which addons node-gyp builds use.
++      ['node_wasmos==1', {
++        'defines': ['NAPI_HAS_THREADS=1'],
+       }],
+       # The defines bellow must include all things from the external_v8_defines
+       # list in v8/BUILD.gn.

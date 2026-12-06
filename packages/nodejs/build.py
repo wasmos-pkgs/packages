@@ -32,6 +32,9 @@ build; each hunk carries a `wasmos:` comment. In short:
   they ask the backing store of a shared memory for its size now before they trap (patch 0013).
   Native Linux has the same race, but its interrupt comes within microseconds; on wasmos a
   thread that is not running sees it only when it runs again.
+- Addons that node-gyp builds get `NAPI_HAS_THREADS=1` (patch 0014): node-addon-api takes any
+  `__wasm__` build without Emscripten's pthreads for one without threads, and leaves out
+  `Napi::ThreadSafeFunction` and `Napi::AsyncWorker`; wasmos has threads.
 
 `node` is a position-independent executable, the compiler's default, so it exports its symbols
 and `process.dlopen` loads addons: a `.node` file is a WebAssembly side module (wasmos
