@@ -1,0 +1,15 @@
+[package]
+name = "util-linux"
+version = "2.41.6"
+rev = 0
+kind = "runtime"
+description = "util-linux 2.41.6 process and scripting utilities (prlimit, setsid, flock, getopt, taskset, ...) for wasm64-submilli-linux-musl"
+license = "GPL-2.0-or-later"
+homepage = "https://github.com/util-linux/util-linux"
+build_deps = []
+runtime_deps = ["musl"]
+
+[source]
+url = "https://www.kernel.org/pub/linux/utils/util-linux/v2.41/util-linux-2.41.6.tar.xz"
+sha256 = "e596083744e746be7d2823b62b43f4418dd7bf56303b4dc09e6fe8112fe3d7ed"
+strip_components = 1
