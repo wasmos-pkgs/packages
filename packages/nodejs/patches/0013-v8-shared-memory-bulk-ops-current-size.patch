@@ -1,0 +1,79 @@
+diff --git a/deps/v8/src/wasm/wasm-external-refs.cc b/deps/v8/src/wasm/wasm-external-refs.cc
+--- a/deps/v8/src/wasm/wasm-external-refs.cc
++++ b/deps/v8/src/wasm/wasm-external-refs.cc
+@@ -18,6 +18,7 @@
+ #include "src/execution/pointer-authentication.h"
+ #include "src/numbers/conversions.h"
+ #include "src/numbers/ieee754.h"
++#include "src/objects/backing-store.h"
+ #include "src/roots/roots-inl.h"
+ #include "src/utils/memcopy.h"
+ #include "src/wasm/wasm-engine.h"
+@@ -721,6 +722,25 @@
+ 
+ constexpr int32_t kSuccess = 1;
+ constexpr int32_t kOutOfBounds = 0;
++
++// Whether [offset, offset + size) is in memory `mem_index`. The size this
++// instance keeps of a shared memory that another thread grew is brought up to
++// date only at this thread's next interrupt, so memory a malloc on the other
++// thread handed out can be past it for a while. A load or store is not held
++// up by that, as the trap handler checks nothing below the reservation's end;
++// the backing store has the size now, so these checks ask it too.
++bool MemoryRangeInBounds(Tagged<WasmTrustedInstanceData> trusted_data,
++                         uint32_t mem_index, uint64_t offset, uint64_t size) {
++  if (base::IsInBounds<uint64_t>(offset, size,
++                                 trusted_data->memory_size(mem_index))) {
++    return true;
++  }
++  const std::shared_ptr<BackingStore>& store =
++      trusted_data->memory_object(mem_index)->backing_store();
++  return store != nullptr && store->is_shared() &&
++         base::IsInBounds<uint64_t>(
++             offset, size, store->byte_length(std::memory_order_seq_cst));
++}
+ }  // namespace
+ 
+ void data_drop_wrapper(Address trusted_data_addr, uint32_t segment_index) {
+@@ -740,8 +760,9 @@
+   Tagged<WasmTrustedInstanceData> trusted_data =
+       TrustedCast<WasmTrustedInstanceData>(Tagged<Object>{trusted_data_addr});
+ 
+-  uint64_t mem_size = trusted_data->memory_size(mem_index);
+-  if (!base::IsInBounds<uint64_t>(dst, size, mem_size)) return kOutOfBounds;
++  if (!MemoryRangeInBounds(trusted_data, mem_index, dst, size)) {
++    return kOutOfBounds;
++  }
+ 
+   WireBytesRef segment_source = trusted_data->data_segments()->get(seg_index);
+   if (!base::IsInBounds<uint32_t>(src, size, segment_source.length())) {
+@@ -762,11 +783,13 @@
+   Tagged<WasmTrustedInstanceData> trusted_data =
+       TrustedCast<WasmTrustedInstanceData>(Tagged<Object>{trusted_data_addr});
+ 
+-  size_t dst_mem_size = trusted_data->memory_size(dst_mem_index);
+-  size_t src_mem_size = trusted_data->memory_size(src_mem_index);
+   static_assert(std::is_same_v<size_t, uintptr_t>);
+-  if (!base::IsInBounds<size_t>(dst, size, dst_mem_size)) return kOutOfBounds;
+-  if (!base::IsInBounds<size_t>(src, size, src_mem_size)) return kOutOfBounds;
++  if (!MemoryRangeInBounds(trusted_data, dst_mem_index, dst, size)) {
++    return kOutOfBounds;
++  }
++  if (!MemoryRangeInBounds(trusted_data, src_mem_index, src, size)) {
++    return kOutOfBounds;
++  }
+ 
+   // Use std::memmove, because the ranges can overlap.
+   std::memmove(EffectiveAddress(trusted_data, dst_mem_index, dst),
+@@ -781,8 +804,9 @@
+   Tagged<WasmTrustedInstanceData> trusted_data =
+       TrustedCast<WasmTrustedInstanceData>(Tagged<Object>{trusted_data_addr});
+ 
+-  uint64_t mem_size = trusted_data->memory_size(mem_index);
+-  if (!base::IsInBounds<uint64_t>(dst, size, mem_size)) return kOutOfBounds;
++  if (!MemoryRangeInBounds(trusted_data, mem_index, dst, size)) {
++    return kOutOfBounds;
++  }
+ 
+   std::memset(EffectiveAddress(trusted_data, mem_index, dst), value, size);
+   return kSuccess;

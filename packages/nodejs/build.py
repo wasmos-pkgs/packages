@@ -28,6 +28,10 @@ build; each hunk carries a `wasmos:` comment. In short:
   handler sets. Without it, Wasm code checks bounds against a per-isolate copy of the memory
   size, which another isolate's `memory.grow` of a shared memory updates only at its next
   interrupt check, so a thread could trap on memory another thread had just grown.
+- `memory.copy`, `memory.fill` and `memory.init` still check bounds in C++ against that copy, so
+  they ask the backing store of a shared memory for its size now before they trap (patch 0013).
+  Native Linux has the same race, but its interrupt comes within microseconds; on wasmos a
+  thread that is not running sees it only when it runs again.
 
 `node` is a position-independent executable, the compiler's default, so it exports its symbols
 and `process.dlopen` loads addons: a `.node` file is a WebAssembly side module (wasmos
