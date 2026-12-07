@@ -13,7 +13,9 @@ Uses what the recipe left in `build/pkgs/libffi`. Every program is linked static
 - `rv64_frames.c`: fork, longjmp, threads and wrong prototypes across the RV64 frames of
   `ffi_call` and of closures. Linked twice: with `--dyncall-may-fork` the forks must work, and
   without it the kernel must refuse them with `ENOSYS`;
-- `int_results.c`: an integer result fills the whole `ffi_arg`, extended as its type says.
+- `int_results.c`: an integer result fills the whole `ffi_arg`, extended as its type says;
+- `known_variadic.c`: a call to one of libc's variadic functions that was not prepared as
+  variadic (as CPython's ctypes prepares them) still passes the trailing arguments as variadic.
 
 `--libffi <libffi.a>` tests another build of the library, for example one with a deliberate
 mistake, against the same programs.
@@ -71,6 +73,7 @@ def main() -> int:
             for n in range(1, count + 1):
                 compiles.append((f"bhaible-{name}-{n}", [f"-DDGTEST={n}", f"-I{bhaible}", str(bhaible / f"{name}.c")], None))
         compiles.append(("own-int_results", [str(HERE / "int_results.c")], None))
+        compiles.append(("own-known_variadic", [str(HERE / "known_variadic.c")], None))
         compiles.append(("own-rv64_frames-refused", [str(HERE / "rv64_frames.c")], None))
         compiles.append(("own-rv64_frames-forks", ["-Wl,--dyncall-may-fork", str(HERE / "rv64_frames.c")], None))
 

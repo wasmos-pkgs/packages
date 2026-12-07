@@ -27,7 +27,12 @@
 #include <ffi_common.h>
 
 #include <alloca.h>
+#include <err.h>
+#include <fcntl.h>
 #include <pthread.h>
+#include <sys/ioctl.h>
+#include <sys/prctl.h>
+#include <syslog.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -378,10 +383,55 @@ pass_float (struct outgoing *out, uint64_t bits)
     pass_int (out, bits);
 }
 
+/* libc's variadic functions and how many fixed parameters each has. A caller that does
+   not say a call is variadic still gets it right for these: CPython's ctypes, for one,
+   prepares `CDLL(None).prctl(36, 1, 0, 0, 0)` as a call with five ints, which works on
+   LP64 machines because variadic arguments travel in the same registers there. Here they
+   travel through a pointer to a buffer, and prctl would take its second argument for
+   that pointer.  */
+struct known_variadic
+{
+  void (*fn) (void);
+  unsigned int nfixed;
+};
+
+#define KNOWN(f, n) { (void (*) (void)) (f), (n) }
+static const struct known_variadic known_variadic[] = {
+  KNOWN (prctl, 1), KNOWN (ioctl, 2), KNOWN (fcntl, 2), KNOWN (open, 2), KNOWN (openat, 3),
+  KNOWN (syscall, 1), KNOWN (execl, 2), KNOWN (execlp, 2), KNOWN (execle, 2),
+  KNOWN (printf, 1), KNOWN (fprintf, 2), KNOWN (dprintf, 2), KNOWN (sprintf, 2),
+  KNOWN (snprintf, 3), KNOWN (asprintf, 2), KNOWN (scanf, 1), KNOWN (fscanf, 2),
+  KNOWN (sscanf, 2), KNOWN (syslog, 2), KNOWN (err, 2), KNOWN (errx, 2), KNOWN (warn, 1),
+  KNOWN (warnx, 1),
+};
+#undef KNOWN
+
+/* How many of a call's arguments are fixed, and whether the rest are variadic.  */
+static int
+call_is_variadic (const ffi_cif *cif, void (*fn) (void), unsigned int *nfixed)
+{
+  size_t i;
+
+  if (cif->flags & CIF_VARIADIC)
+    {
+      *nfixed = cif->nfixedargs;
+      return 1;
+    }
+  for (i = 0; i < sizeof known_variadic / sizeof known_variadic[0]; i++)
+    if (known_variadic[i].fn == fn && cif->nargs >= known_variadic[i].nfixed)
+      {
+        *nfixed = known_variadic[i].nfixed;
+        return 1;
+      }
+  *nfixed = cif->nargs;
+  return 0;
+}
+
 void
 ffi_call (ffi_cif *cif, void (*fn) (void), void *rvalue, void **avalue)
 {
-  unsigned int nfixed = (cif->flags & CIF_VARIADIC) ? cif->nfixedargs : cif->nargs;
+  unsigned int nfixed;
+  int variadic = call_is_variadic (cif, fn, &nfixed);
   struct rv64_call call;
   struct outgoing out = { &call, NULL, 0, 0, 0 };
   ffi_type *rscalar, *scalar;
@@ -440,7 +490,7 @@ ffi_call (ffi_cif *cif, void (*fn) (void), void *rvalue, void **avalue)
         }
     }
 
-  if (cif->flags & CIF_VARIADIC)
+  if (variadic)
     {
       size_t size = 0;
       char *buffer;
