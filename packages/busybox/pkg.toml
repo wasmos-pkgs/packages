@@ -1,7 +1,7 @@
 [package]
 name = "busybox"
 version = "1.37.0"
-rev = 3
+rev = 4
 kind = "runtime"
 description = "BusyBox multi-call binary (ash shell + 120+ UNIX utilities) for wasm64-submilli-linux-musl"
 license = "GPL-2.0-only"
