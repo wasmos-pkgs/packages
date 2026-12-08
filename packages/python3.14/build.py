@@ -114,7 +114,6 @@ def main() -> None:
                 "ac_cv_func_dlopen=yes",
                 "ac_cv_header_dlfcn_h=yes",
                 "ac_cv_search_dlopen='none required'",
-                "ac_cv_func_memfd_create=no",
                 "ac_cv_func_process_vm_readv=no",
                 "ac_cv_func_pthread_kill=yes",
                 "ac_cv_header_linux_vm_sockets_h=no",
