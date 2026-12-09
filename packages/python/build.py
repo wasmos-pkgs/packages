@@ -106,6 +106,8 @@ def main() -> None:
         "\n".join(
             [
                 "ac_cv_buggy_getaddrinfo=no",
+                "ac_cv_posix_semaphores_enabled=yes",
+                "ac_cv_broken_sem_getvalue=no",
                 "ac_cv_file__dev_ptmx=yes",
                 "ac_cv_file__dev_ptc=no",
                 "ac_cv_func_dlopen=yes",
@@ -127,8 +129,6 @@ def main() -> None:
                 "py_cv_module__dbm=n/a",
                 "py_cv_module__gdbm=n/a",
                 "py_cv_module__uuid=n/a",
-                "py_cv_module__posixshmem=n/a",
-                "py_cv_module__multiprocessing=n/a",
                 "py_cv_module_readline=n/a",
                 "py_cv_module_syslog=n/a",
                 "py_cv_module_grp=yes",
@@ -218,6 +218,7 @@ def main() -> None:
     dynload_sos = sorted(dynload_dir.glob("*.so"))
     required_exts = (
         "_ssl", "_hashlib", "_sqlite3", "zlib", "_bz2", "_lzma", "_curses", "math", "_json", "_ctypes",
+        "_posixshmem", "_multiprocessing",
     )
     for req in required_exts:
         if not any(so.name.startswith(f"{req}.") for so in dynload_sos):
