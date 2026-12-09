@@ -1,0 +1,16 @@
+[package]
+name = "openjdk25-jdk"
+version = "25.0.5.1"
+rev = 0
+min_abi = 2
+kind = "runtime"
+description = "OpenJDK 25.0.5.1 LTS headless JDK (javac, jlink, jmod, jshell, jcmd, JNI headers) for wasm64-submilli-linux-musl; HotSpot Server VM (C1/C2 emitting RV64GC code for the kernel's Cranelift tier)"
+license = "GPL-2.0-only WITH Classpath-exception-2.0"
+homepage = "https://openjdk.org/"
+build_deps = ["zlib"]
+runtime_deps = ["musl", "zlib"]
+
+[source]
+url = "https://github.com/openjdk/jdk25u/archive/refs/tags/jdk-25.0.5.1-ga.tar.gz"
+sha256 = "b4a28f325bc5f38f87c13489a5825613bba78a0e55ebe4202a993e982c62922e"
+strip_components = 1
