@@ -150,7 +150,7 @@ def main() -> None:
         "-Dccflags=-O2 -fno-strict-aliasing -fwrapv -mno-tail-call -D_GNU_SOURCE",
         "-Dldflags=-Wl,--allow-multiple-definition",
         "-Dlddlflags=-shared",
-        "--disable-mod=ext/ODBM_File,ext/NDBM_File,ext/GDBM_File,cpan/DB_File,ext/Sys-Syslog,ext/IPC-SysV,ext/XS-APItest,ext/XS-Typemap",
+        "--disable-mod=ext/ODBM_File,ext/NDBM_File,ext/GDBM_File,cpan/DB_File,ext/Sys-Syslog,ext/XS-APItest,ext/XS-Typemap",
     ]
     subprocess.run(configure_cmd, cwd=work_src, env=env, check=True)
     subprocess.run(["make", f"-j{JOBS}"], cwd=work_src, env=env, check=True)

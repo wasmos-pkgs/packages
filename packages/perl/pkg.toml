@@ -1,7 +1,7 @@
 [package]
 name = "perl"
 version = "5.40.1"
-rev = 3
+rev = 4
 kind = "runtime"
 description = "Perl 5.40.1 scripting language (with core modules for Autotools) for wasm64-submilli-linux-musl"
 license = "Artistic-1.0-Perl OR GPL-1.0-or-later"
