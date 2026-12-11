@@ -1,0 +1,16 @@
+[package]
+name = "postgresql19"
+version = "19.0"
+rev = 0
+min_abi = 2
+kind = "runtime"
+description = "PostgreSQL 19.0 database server, client utilities (psql, initdb, pg_ctl, pg_dump, pg_restore), contrib extensions, and libpq for wasm64-submilli-linux-musl"
+license = "PostgreSQL"
+homepage = "https://www.postgresql.org/"
+build_deps = ["zlib", "openssl", "zstd"]
+runtime_deps = ["musl", "zlib", "openssl", "zstd"]
+
+[source]
+url = "https://ftp.postgresql.org/pub/source/v19.0/postgresql-19.0.tar.bz2"
+sha256 = "a89fd70efbad6a08c7dbed8d4872e3af30170d9e5ca9dc7906523be95b4e692d"
+strip_components = 1
