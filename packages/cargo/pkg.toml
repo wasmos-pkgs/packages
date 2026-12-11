@@ -1,15 +1,16 @@
 [package]
 name = "cargo"
-version = "1.94.0"
+version = "1.99.0"
 rev = 0
+min_abi = 2
 kind = "runtime"
-description = "Cargo 1.94.0 Rust package manager statically linked for wasm64-submilli-linux-musl"
+description = "Cargo 1.99.0 Rust package manager statically linked for wasm64-submilli-linux-musl"
 license = "MIT OR Apache-2.0"
 homepage = "https://github.com/rust-lang/cargo"
 build_deps = ["zlib", "openssl", "curl", "sqlite"]
-runtime_deps = []
+runtime_deps = ["rustc"]
 
 [source]
 git = "https://github.com/rust-lang/cargo.git"
-branch = "rust-1.94.0"
-rev = "29ea6fb6a5db279426f4cc4e17aa385f05a0cfbc"
+branch = "rust-1.99.0"
+rev = "5f94df4789f005f9a352888e8355ffc645b7ed0e"

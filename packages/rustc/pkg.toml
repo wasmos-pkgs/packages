@@ -1,10 +1,10 @@
 [package]
 name = "rustc"
-version = "1.94.1"
+version = "1.99.1"
 rev = 0
 min_abi = 2
 kind = "runtime"
-description = "Self-hosted Rust 1.94.1 compiler and wasm64-submilli-linux-musl standard library"
+description = "Self-hosted Rust 1.99.1 compiler, wasm64-submilli-linux-musl stdlib, and foundational crate patches"
 license = "MIT OR Apache-2.0"
 homepage = "https://www.rust-lang.org/"
 build_deps = []

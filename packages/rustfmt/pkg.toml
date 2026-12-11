@@ -1,0 +1,14 @@
+[package]
+name = "rustfmt"
+version = "1.99.1"
+rev = 0
+min_abi = 2
+kind = "runtime"
+description = "Rust 1.99.1 code formatter (`rustfmt` and `cargo fmt`) for wasm64-submilli-linux-musl"
+license = "MIT OR Apache-2.0"
+homepage = "https://github.com/rust-lang/rustfmt"
+build_deps = []
+runtime_deps = ["cargo"]
+
+[source]
+builtin = true

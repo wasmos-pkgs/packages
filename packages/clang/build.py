@@ -150,7 +150,25 @@ def main() -> None:
     write_exec(usr_bin / f"{TRIPLE}-cpp", '#!/bin/sh\nexec /usr/bin/clang -E "$@"\n')
     write_exec(
         usr_bin / f"{TRIPLE}-rust-linker",
-        f'#!/bin/sh\nexec /usr/bin/clang -static "$@" --target={TRIPLE} --sysroot=/usr /usr/lib/libclang_rt.builtins-wasm64.a\n',
+        f"""#!/bin/sh
+mode="-static"
+for arg in "$@"; do
+  case "$arg" in
+    -shared|-pie|-no-pie|-static|-Wl,-shared|-Wl,-pie)
+      mode=""
+      break
+      ;;
+    @*)
+      rsp="${{arg#@}}"
+      if [ -f "$rsp" ] && grep -q -E '^"?-(shared|pie|no-pie|static)"?$' "$rsp"; then
+        mode=""
+        break
+      fi
+      ;;
+  esac
+done
+exec /usr/bin/clang $mode "$@" --target={TRIPLE} --sysroot=/usr /usr/lib/libclang_rt.builtins-wasm64.a
+""",
     )
 
     # 5. Clang resource headers + compiler-rt builtins in /usr/lib/clang/<major>/lib/...
