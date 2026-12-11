@@ -155,7 +155,11 @@ def main() -> None:
     cargo_cfg = DESTDIR / ".cargo/config.toml"
     cargo_cfg.parent.mkdir(parents=True, exist_ok=True)
     cargo_cfg.write_text(
-        """[target.wasm64-submilli-linux-musl]
+        """[http]
+# Guest libcurl is built without nghttp2; use HTTP/1.1 instead of HTTP/2 multiplexing.
+multiplexing = false
+
+[target.wasm64-submilli-linux-musl]
 rustflags = ["--cfg=rustix_use_libc"]
 
 [patch.crates-io]
