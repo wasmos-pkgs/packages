@@ -177,6 +177,7 @@ def install_build_deps(
     return used_digests
 
 
+EM_AARCH64 = 183
 EM_RISCV = 243
 PT_INTERP = 3
 
@@ -197,6 +198,20 @@ def is_static_riscv64_elf(data: bytes) -> bool:
     return all(struct.unpack_from("<I", data, phoff + i * phentsize)[0] != PT_INTERP for i in range(phnum))
 
 
+def is_aarch64_elf(data: bytes) -> bool:
+    """A `linux/aarch64` ELF executable or shared object (such as `ld-musl-aarch64.so.1`),
+    which the kernel translates and runs (wasmos `docs/abi.md` section 18): ELF64,
+    little-endian, `ET_EXEC` or `ET_DYN`, `EM_AARCH64`."""
+    if len(data) < 64 or data[:4] != b"\x7fELF" or data[4] != 2 or data[5] != 1:
+        return False
+    e_type, e_machine = struct.unpack_from("<HH", data, 16)
+    if e_type not in (2, 3) or e_machine != EM_AARCH64:
+        return False
+    (phoff,) = struct.unpack_from("<Q", data, 32)
+    phentsize, phnum = struct.unpack_from("<HH", data, 54)
+    return phentsize >= 4 and phoff + phentsize * phnum <= len(data)
+
+
 def verify_outputs(pkg: dict[str, object], destdir: pathlib.Path) -> list[str]:
     files: list[str] = []
     kind = str(pkg.get("kind", "runtime"))
@@ -210,17 +225,17 @@ def verify_outputs(pkg: dict[str, object], destdir: pathlib.Path) -> list[str]:
         if p.is_file() and not p.is_symlink() and os.access(p, os.X_OK):
             data = p.read_bytes()
             magic = data[:4]
-            if magic == b"\x00asm" or is_static_riscv64_elf(data):
+            if magic == b"\x00asm" or is_static_riscv64_elf(data) or is_aarch64_elf(data):
                 binary_found = True
             elif magic.startswith(b"#!"):
                 pass
             else:
                 raise SystemExit(
-                    f"Executable {rel} is not a Wasm binary, a static riscv64 ELF or a script (magic={magic!r})"
+                    f"Executable {rel} is not a Wasm binary, a static riscv64 ELF, an aarch64 ELF or a script (magic={magic!r})"
                 )
 
     if kind == "runtime" and not binary_found:
-        raise SystemExit(f"Runtime package '{pkg['name']}' produced no executable Wasm or riscv64 binaries")
+        raise SystemExit(f"Runtime package '{pkg['name']}' produced no executable Wasm, riscv64 or aarch64 binaries")
     if not files:
         raise SystemExit(f"Package '{pkg['name']}' produced no files in {destdir}")
     return files

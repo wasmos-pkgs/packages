@@ -232,6 +232,33 @@ class PipelineTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 build_pkg.verify_outputs(pkg, dest)
 
+    def test_package_check_accepts_aarch64_elf_binaries(self) -> None:
+        build_pkg = load_script("build_pkg_aarch64_check", "build-pkg.py")
+
+        def elf(e_type: int, machine: int, interp: bool) -> bytes:
+            header = bytearray(64)
+            header[:6] = b"\x7fELF\x02\x01"
+            header[16:20] = e_type.to_bytes(2, "little") + machine.to_bytes(2, "little")
+            header[32:40] = (64).to_bytes(8, "little")
+            header[54:58] = (56).to_bytes(2, "little") + (2).to_bytes(2, "little")
+            load = (1).to_bytes(4, "little") + bytes(52)
+            second = (3 if interp else 4).to_bytes(4, "little") + bytes(52)
+            return bytes(header) + load + second
+
+        self.assertTrue(build_pkg.is_aarch64_elf(elf(3, 183, interp=False)))
+        self.assertTrue(build_pkg.is_aarch64_elf(elf(2, 183, interp=True)))
+        self.assertFalse(build_pkg.is_aarch64_elf(elf(3, 62, interp=False)))
+        self.assertFalse(build_pkg.is_aarch64_elf(elf(3, 183, interp=False)[:100]))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = pathlib.Path(tmp)
+            ld = dest / "lib/ld-musl-aarch64.so.1"
+            ld.parent.mkdir(parents=True)
+            ld.write_bytes(elf(3, 183, interp=False))
+            ld.chmod(0o755)
+            pkg = {"name": "musl-aarch64", "kind": "runtime"}
+            self.assertEqual(build_pkg.verify_outputs(pkg, dest), ["/lib/ld-musl-aarch64.so.1"])
+
     def test_no_latest_in_pipeline_scripts(self) -> None:
         for rel in (
             "scripts/oci.py",

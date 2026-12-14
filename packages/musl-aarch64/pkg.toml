@@ -1,0 +1,16 @@
+[package]
+name = "musl-aarch64"
+version = "1.2.5"
+rev = 0
+min_abi = 2
+kind = "runtime"
+description = "Stock Alpine 3.22 musl 1.2.5 dynamic linker/C library (ld-musl-aarch64.so.1) for linux/aarch64 binaries"
+license = "MIT"
+homepage = "https://musl.libc.org/"
+build_deps = []
+runtime_deps = []
+
+[source]
+url = "https://dl-cdn.alpinelinux.org/alpine/v3.22/releases/aarch64/alpine-minirootfs-3.22.0-aarch64.tar.gz"
+sha256 = "74eaa1f80aceb35a69f26a7772cd22848a51921323a32b2ae057b2a4c8188fd5"
+strip_components = 0
