@@ -1,9 +1,9 @@
 [package]
 name = "libffi"
 version = "3.8.2"
-rev = 2
+rev = 3
 kind = "dev"
-description = "libffi 3.8.2 shared and static libraries and headers for wasm64-submilli-linux-musl; calls and closures go through RV64 code"
+description = "libffi 3.8.2 shared and static libraries and headers for wasm64-submilli-linux-musl; calls and closures go through AArch64 code"
 license = "MIT"
 homepage = "https://sourceware.org/libffi/"
 build_deps = []

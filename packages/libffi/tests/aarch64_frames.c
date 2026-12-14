@@ -1,5 +1,6 @@
-/* What libffi's own testsuite does not cover: fork and longjmp across the RV64 frames of
-   ffi_call and of a closure, prototypes that do not match, threads, and timing. */
+/* What libffi's own testsuite does not cover: fork and longjmp across the AArch64 frames of
+   ffi_call and of a closure, prototypes that do not match, float-to-stack spill, threads,
+   and timing. */
 #include <errno.h>
 #include <ffi.h>
 #include <pthread.h>
@@ -74,6 +75,26 @@ static void cmp_closure(ffi_cif *cif, void *ret, void **args, void *user)
 
 static int add2(int a, int b) { return a + b; }
 static double mix(int a, double b, float c, long d) { return a + b + c + d; }
+
+/* 9 doubles + 2 ints: on AAPCS64 d8 goes on the stack, never in x0, while i0 and i1 stay in x0, x1. */
+__attribute__((noinline))
+static double spill_fp(double d0, double d1, double d2, double d3,
+                       double d4, double d5, double d6, double d7,
+                       double d8, int i0, long i1)
+{
+  return d0 + d1 + d2 + d3 + d4 + d5 + d6 + d7 + d8 * 10.0 + i0 * 100.0 + i1 * 1000.0;
+}
+
+static void spill_fp_closure(ffi_cif *cif, void *ret, void **args, void *user)
+{
+  (void)cif; (void)user;
+  double sum = 0.0;
+  for (int i = 0; i < 8; i++) sum += *(double *)args[i];
+  sum += *(double *)args[8] * 10.0;
+  sum += *(int *)args[9] * 100.0;
+  sum += *(long *)args[10] * 1000.0;
+  *(double *)ret = sum;
+}
 
 static void add_closure(ffi_cif *cif, void *ret, void **args, void *user)
 {
@@ -159,7 +180,7 @@ int main(int argc, char **argv)
     ffi_closure_free(c);
   }
 
-  /* 4. longjmp out of a closure, across two levels of RV64 frames, many times: the frames
+  /* 4. longjmp out of a closure, across two levels of AArch64 frames, many times: the frames
      must be given back each time (a thread may have 128). */
   {
     ffi_cif jcif; ffi_type *t[1] = { &ffi_type_sint };
@@ -208,6 +229,31 @@ int main(int argc, char **argv)
     ffi_prep_cif_var(&m, FFI_DEFAULT_ABI, 3, 6, &ffi_type_sint, tv);
     ffi_call(&m, FFI_FN(snprintf), &result, vv);
     CHECK("snprintf through ffi_call", (int)result == 9 && !strcmp(buf, "12-ab-1.5"));
+
+    /* 9 doubles + 2 ints: 9th double must spill to stack, not x0. */
+    ffi_type *ts[11] = {
+      &ffi_type_double, &ffi_type_double, &ffi_type_double, &ffi_type_double,
+      &ffi_type_double, &ffi_type_double, &ffi_type_double, &ffi_type_double,
+      &ffi_type_double, &ffi_type_sint, &ffi_type_slong,
+    };
+    double sd[9] = { 1, 2, 3, 4, 5, 6, 7, 8, 9 };
+    int si0 = 2; long si1 = 3;
+    void *sv11[11] = { &sd[0], &sd[1], &sd[2], &sd[3], &sd[4], &sd[5], &sd[6], &sd[7], &sd[8], &si0, &si1 };
+    double want = 36.0 + 90.0 + 200.0 + 3000.0;
+    ffi_prep_cif(&m, FFI_DEFAULT_ABI, 11, &ffi_type_double, ts);
+    dr = 0;
+    ffi_call(&m, FFI_FN(spill_fp), &dr, sv11);
+    CHECK("ffi_call 9 doubles + 2 ints", dr == want);
+
+    ffi_closure *sc = ffi_closure_alloc(sizeof *sc, &code);
+    ffi_prep_closure_loc(sc, &m, spill_fp_closure, NULL, code);
+    double direct_dr = ((double (*)(double, double, double, double, double, double, double, double,
+                                    double, int, long))code)(1, 2, 3, 4, 5, 6, 7, 8, 9, 2, 3);
+    CHECK("closure 9 doubles + 2 ints (direct)", direct_dr == want);
+    dr = 0;
+    ffi_call(&m, FFI_FN(code), &dr, sv11);
+    CHECK("closure 9 doubles + 2 ints (ffi_call)", dr == want);
+    ffi_closure_free(sc);
   }
 
   /* 6. Threads: closures made, called both ways and freed on four threads. */
@@ -218,7 +264,7 @@ int main(int argc, char **argv)
     CHECK("8000 closures on four threads", bad == 0);
   }
 
-  /* 7. A fork without RV64 frames still works, whatever happened above. */
+  /* 7. A fork without AArch64 frames still works, whatever happened above. */
   {
     pid_t pid = fork();
     if (pid == 0) _exit(3);

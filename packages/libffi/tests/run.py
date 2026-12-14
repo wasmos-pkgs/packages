@@ -10,9 +10,9 @@ Uses what the recipe left in `build/pkgs/libffi`. Every program is linked static
 - every program of `testsuite/libffi.{call,closures,complex,threads}`, and the `dg-output`
   patterns of those that have them. `complex_longdouble_abi.c` is for PowerPC and is left out;
 - `testsuite/libffi.bhaible`: `test-call.c` and `test-callback.c`, once per `DGTEST` number;
-- `rv64_frames.c`: fork, longjmp, threads and wrong prototypes across the RV64 frames of
-  `ffi_call` and of closures. Linked twice: with `--dyncall-may-fork` the forks must work, and
-  without it the kernel must refuse them with `ENOSYS`;
+- `aarch64_frames.c`: fork, longjmp, threads, float spill, and wrong prototypes across the
+  AArch64 frames of `ffi_call` and of closures. Linked twice: with `--dyncall-may-fork` the
+  forks must work, and without it the kernel must refuse them with `ENOSYS`;
 - `int_results.c`: an integer result fills the whole `ffi_arg`, extended as its type says;
 - `known_variadic.c`: a call to one of libc's variadic functions that was not prepared as
   variadic (as CPython's ctypes prepares them) still passes the trailing arguments as variadic.
@@ -74,8 +74,8 @@ def main() -> int:
                 compiles.append((f"bhaible-{name}-{n}", [f"-DDGTEST={n}", f"-I{bhaible}", str(bhaible / f"{name}.c")], None))
         compiles.append(("own-int_results", [str(HERE / "int_results.c")], None))
         compiles.append(("own-known_variadic", [str(HERE / "known_variadic.c")], None))
-        compiles.append(("own-rv64_frames-refused", [str(HERE / "rv64_frames.c")], None))
-        compiles.append(("own-rv64_frames-forks", ["-Wl,--dyncall-may-fork", str(HERE / "rv64_frames.c")], None))
+        compiles.append(("own-aarch64_frames-refused", [str(HERE / "aarch64_frames.c")], None))
+        compiles.append(("own-aarch64_frames-forks", ["-Wl,--dyncall-may-fork", str(HERE / "aarch64_frames.c")], None))
 
         def compile_one(item: tuple[str, list[str], pathlib.Path | None]) -> str | None:
             name, extra, _ = item
@@ -104,10 +104,10 @@ def main() -> int:
             expected = expected_output(source)
             if expected and not re.search(expected, proc.stdout):
                 return f"{name}: output does not match its dg-output patterns\n{proc.stdout[-1500:]}"
-            if name == "own-rv64_frames-forks" and "refused" in proc.stdout:
+            if name == "own-aarch64_frames-forks" and "refused" in proc.stdout:
                 return f"{name}: a fork was refused although the program has DYNCALL_MAY_FORK\n{proc.stdout}"
-            if name == "own-rv64_frames-refused" and proc.stdout.count("refused (ENOSYS)") != 3:
-                return f"{name}: expected the three forks under RV64 frames to be refused\n{proc.stdout}"
+            if name == "own-aarch64_frames-refused" and proc.stdout.count("refused (ENOSYS)") != 3:
+                return f"{name}: expected the three forks under AArch64 frames to be refused\n{proc.stdout}"
             return None
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:

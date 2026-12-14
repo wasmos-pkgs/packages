@@ -1,6 +1,6 @@
 /* ffitarget.h for wasm64-submilli-linux-musl (WasmOS).
 
-   Calls and closures go through RV64 code that the kernel interprets; see ffi.c.
+   Calls and closures go through AArch64 code that the kernel interprets; see ffi.c.
    This file replaces libffi's src/wasm/ffitarget.h, which describes Emscripten.  */
 
 #ifndef LIBFFI_TARGET_H
@@ -28,7 +28,7 @@ typedef enum ffi_abi {
 #define FFI_TARGET_HAS_COMPLEX_TYPE 1
 #define FFI_EXTRA_CIF_FIELDS unsigned int nfixedargs
 
-/* auipc t1, 0; ld t2, 16(t1); jr t2; nop; then the address of the closure entry. */
+/* adr x16, .; ldr x17, [x16, #16]; br x17; nop; then the address of the closure entry. */
 #define FFI_TRAMPOLINE_SIZE 24
 
 #endif

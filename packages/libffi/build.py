@@ -2,9 +2,9 @@
 """Cross-compile `libffi` 3.8.2 (`libffi.so.8`, `libffi.a`, headers, `libffi.pc`) for
 `wasm64-submilli-linux-musl`.
 
-`ffi_call` and closures go through RV64 code that the kernel interprets (wasmos
-`docs/abi.md` section 12): `wasm64_ffi.c` and `ffitarget.h` replace libffi's Emscripten
-port in `src/wasm/`, and `rv64_stubs.py` generates the machine code they use. Closures are
+`ffi_call` and closures go through AArch64 code that the kernel interprets (wasmos
+`docs/abi.md` section 12.9): `wasm64_ffi.c` and `ffitarget.h` replace libffi's Emscripten
+port in `src/wasm/`, and `aarch64_stubs.py` generates the machine code they use. Closures are
 allocated by libffi's own `closures.c`, in memory mapped writable and executable.
 
 After a change to the port, `tests/run.py` runs libffi's testsuite against the result, under
@@ -51,9 +51,9 @@ def patch_libffi_source() -> None:
     shutil.copy2(PKG_DIR / "wasm64_ffi.c", wasm_dir / "ffi.c")
     shutil.copy2(PKG_DIR / "ffitarget.h", wasm_dir / "ffitarget.h")
     sys.path.insert(0, str(PKG_DIR))
-    import rv64_stubs
+    import aarch64_stubs
 
-    rv64_stubs.write_inc(wasm_dir / "rv64_stubs.inc")
+    aarch64_stubs.write_inc(wasm_dir / "aarch64_stubs.inc")
 
 
 def main() -> None:
@@ -73,9 +73,9 @@ def main() -> None:
     env["RANLIB"] = str(CROSS_BIN / f"{TRIPLE}-ranlib")
     env["STRIP"] = strip_bin
     env["CFLAGS"] = "-O2 -fPIC"
-    # Every call of libffi has RV64 code on the stack, so `fork` in a function called through
+    # Every call of libffi has AArch64 code on the stack, so `fork` in a function called through
     # `ffi_call`, or in a closure, needs the flag on every loaded module (wasmos `docs/abi.md`
-    # section 12.6). Here it costs three more instrumented functions.
+    # section 12.6 and 12.9). Here it costs three more instrumented functions.
     env["LDFLAGS"] = "-Wl,-rpath,/usr/lib -Wl,--dyncall-may-fork"
 
     subprocess.run(
