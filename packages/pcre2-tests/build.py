@@ -2,7 +2,7 @@
 """Package PCRE2's tests and `pcre2-bench` for running under the WasmOS kernel.
 
 The `pcre2` package has the libraries, `pcre2test` and `pcre2grep`, with the JIT emitting
-RV64 code. This one adds what tests them, built against what `pcre2` installs:
+AArch64 code. This one adds what tests them, built against what `pcre2` installs:
 
 - `RunTest` and `RunGrepTest` with `testdata/`, upstream's own suites, run by `run.sh`. Every
   numbered test runs with and without the JIT, in 8-, 16- and 32-bit mode.

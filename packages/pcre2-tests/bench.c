@@ -1,21 +1,22 @@
 /*
  * pcre2-bench: PCRE2's JIT against its interpreter, for wasmos M4-15.
  *
- * Under wasmos the library is WebAssembly and the JIT's code is RV64, which the kernel runs
- * with an interpreter (wasmos docs/abi.md section 12). The same source built natively gives
- * the reference. Each case prints one line of `key=value` pairs:
+ * Under wasmos the library is WebAssembly and the JIT's code is AArch64, which the kernel
+ * runs with its interpreter and hot-region tier (wasmos docs/abi.md section 12.9). The same
+ * source built natively gives the reference. Each case prints one line of `key=value` pairs:
  *
  *   case=<name> mode=<jit|interp> reps=<n> ns=<per rep> bytes=<subject> matches=<per rep>
- *     [entries=<per rep> instructions=<per rep> callouts=<per rep> ecalls=<per rep>]
+ *     [entries=<per rep> instructions=<per rep> callouts=<per rep> ecalls=<per rep>
+ *      translated=<per rep> regions=<total> region_calls=<per rep> translate_us=<total>]
  *
  * The counts come from /proc/self/dyncall (abi section 12.7), read before and after the
  * timed reps; they are left out where that file does not exist.
  *
- * Built for wasm64, it also measures the gate itself with three RV64 functions it writes
- * (mode=rv64): `gate-entry` calls one that only returns, 1000 times; `gate-loop` one that
+ * Built for wasm64, it also measures the gate itself with three AArch64 functions it writes
+ * (mode=aarch64): `gate-entry` calls one that only returns, 1000 times; `gate-loop` one that
  * counts a register down from 1,000,000 (2,000,001 instructions); `gate-callout` one that
  * calls a C function that returns at once, 1000 times. They do not depend on PCRE2, and
- * separate the cost of entering RV64 code, of an instruction, and of a call out.
+ * separate the cost of entering AArch64 code, of an instruction, and of a call out.
  *
  *   pcre2-bench [--mode jit|interp|both] [--seconds S] [--case NAME] [--list]
  */
@@ -32,10 +33,11 @@
 struct counts {
   int ok;
   uint64_t entries, instructions, callouts, ecalls;
+  uint64_t translated, regions, region_calls, translate_us;
 };
 
 static struct counts read_counts(void) {
-  struct counts c = {0, 0, 0, 0, 0};
+  struct counts c = {0, 0, 0, 0, 0, 0, 0, 0, 0};
   FILE *f = fopen("/proc/self/dyncall", "r");
   if (f == NULL) return c;
   char name[32];
@@ -45,6 +47,10 @@ static struct counts read_counts(void) {
     else if (strcmp(name, "instructions") == 0) c.instructions = value;
     else if (strcmp(name, "callouts") == 0) c.callouts = value;
     else if (strcmp(name, "ecalls") == 0) c.ecalls = value;
+    else if (strcmp(name, "translated") == 0) c.translated = value;
+    else if (strcmp(name, "regions") == 0) c.regions = value;
+    else if (strcmp(name, "region_calls") == 0) c.region_calls = value;
+    else if (strcmp(name, "translate_us") == 0) c.translate_us = value;
   }
   fclose(f);
   c.ok = 1;
@@ -248,11 +254,16 @@ static void run_case(const struct bench_case *bc, struct ctx *cx, int jit, doubl
   if (bc->kind == CALLOUT) printf(" callout_calls=%d", calls_per_rep);
   if (before.ok && after.ok) {
     double r = (double)reps;
-    printf(" entries=%.1f instructions=%.1f callouts=%.1f ecalls=%.1f",
+    printf(" entries=%.1f instructions=%.1f callouts=%.1f ecalls=%.1f"
+           " translated=%.1f regions=%llu region_calls=%.1f translate_us=%llu",
            (double)(after.entries - before.entries) / r,
            (double)(after.instructions - before.instructions) / r,
            (double)(after.callouts - before.callouts) / r,
-           (double)(after.ecalls - before.ecalls) / r);
+           (double)(after.ecalls - before.ecalls) / r,
+           (double)(after.translated - before.translated) / r,
+           (unsigned long long)(after.regions - before.regions),
+           (double)(after.region_calls - before.region_calls) / r,
+           (unsigned long long)(after.translate_us - before.translate_us));
   }
   printf("\n");
   fflush(stdout);
@@ -262,28 +273,29 @@ static void run_case(const struct bench_case *bc, struct ctx *cx, int jit, doubl
 
 #ifdef __wasm64__
 #include <sys/mman.h>
+#include <sys/prctl.h>
 #include <unistd.h>
 
-/* Assembled from (no compressed instructions):
+/* Assembled from AArch64:
  *   k_ret:   ret
- *   k_loop:  1: addi a0, a0, -1;  bnez a0, 1b;  ret
- *   k_calls: addi sp, sp, -32;  sd ra, 24(sp);  sd s0, 16(sp);  sd s1, 8(sp);
- *            mv s0, a0;  mv s1, a1;
- *            2: jalr ra, 0(s1);  addi s0, s0, -1;  bnez s0, 2b;
- *            ld ra, 24(sp);  ld s0, 16(sp);  ld s1, 8(sp);  addi sp, sp, 32;  ret */
+ *   k_loop:  1: subs x0, x0, #1;  b.ne 1b;  ret
+ *   k_calls: stp x29, x30, [sp, #-32]!;  stp x19, x20, [sp, #16];
+ *            mov x19, x0;  mov x20, x1;
+ *            2: blr x20;  subs x19, x19, #1;  b.ne 2b;
+ *            ldp x19, x20, [sp, #16];  ldp x29, x30, [sp], #32;  ret */
 static const uint32_t KERNELS[] = {
-  0x00008067,
-  0xfff50513, 0xfe051ee3, 0x00008067,
-  0xfe010113, 0x00113c23, 0x00813823, 0x00913423, 0x00050413, 0x00058493,
-  0x000480e7, 0xfff40413, 0xfe041ce3, 0x01813083, 0x01013403, 0x00813483,
-  0x02010113, 0x00008067,
+  0xd65f03c0u,
+  0xf1000400u, 0x54ffffe1u, 0xd65f03c0u,
+  0xa9be7bfdu, 0xa90153f3u, 0xaa0003f3u, 0xaa0103f4u,
+  0xd63f0280u, 0xf1000673u, 0x54ffffc1u, 0xa94153f3u,
+  0xa8c27bfdu, 0xd65f03c0u,
 };
 
-typedef long (*rv64_fn)(long, long);
+typedef long (*a64_fn)(long, long);
 
 static long nothing(void) { return 0; }
 
-static void run_gate_case(const char *name, rv64_fn fn, long a0, long a1, int calls,
+static void run_gate_case(const char *name, a64_fn fn, long a0, long a1, int calls,
                           double seconds) {
   for (int i = 0; i < calls; i++) fn(a0, a1); /* warm up */
   struct counts before = read_counts();
@@ -296,29 +308,35 @@ static void run_gate_case(const char *name, rv64_fn fn, long a0, long a1, int ca
   }
   struct counts after = read_counts();
   double r = (double)reps;
-  printf("case=%s mode=rv64 reps=%ld ns=%.1f bytes=0 matches=0 calls=%d", name, reps,
+  printf("case=%s mode=aarch64 reps=%ld ns=%.1f bytes=0 matches=0 calls=%d", name, reps,
          (t1 - t0) / r, calls);
   if (before.ok && after.ok)
-    printf(" entries=%.1f instructions=%.1f callouts=%.1f ecalls=%.1f",
+    printf(" entries=%.1f instructions=%.1f callouts=%.1f ecalls=%.1f"
+           " translated=%.1f regions=%llu region_calls=%.1f translate_us=%llu",
            (double)(after.entries - before.entries) / r,
            (double)(after.instructions - before.instructions) / r,
            (double)(after.callouts - before.callouts) / r,
-           (double)(after.ecalls - before.ecalls) / r);
+           (double)(after.ecalls - before.ecalls) / r,
+           (double)(after.translated - before.translated) / r,
+           (unsigned long long)(after.regions - before.regions),
+           (double)(after.region_calls - before.region_calls) / r,
+           (unsigned long long)(after.translate_us - before.translate_us));
   printf("\n");
   fflush(stdout);
 }
 
 static int run_gate_cases(const char *only, double seconds) {
+  /* PR_SET_DYNCODE_ARCH = 0x534d4c01, EM_AARCH64 = 183 */
+  if (prctl(0x534d4c01, 183UL, 0UL, 0UL, 0UL) != 0) return 2;
   size_t size = (size_t)sysconf(_SC_PAGESIZE);
   unsigned char *page = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
   if (page == MAP_FAILED) return 2;
   memcpy(page, KERNELS, sizeof(KERNELS));
-  /* W^X, and the flush Linux asks for (abi section 12.5). */
+  /* W^X; mprotect to PROT_EXEC also invalidates the icache (abi section 12.9). */
   if (mprotect(page, size, PROT_READ | PROT_EXEC) != 0) return 2;
-  syscall(259, (long)page, (long)(page + sizeof(KERNELS)), 0L);
-  rv64_fn k_ret = (rv64_fn)(uintptr_t)page;
-  rv64_fn k_loop = (rv64_fn)(uintptr_t)(page + 4);
-  rv64_fn k_calls = (rv64_fn)(uintptr_t)(page + 16);
+  a64_fn k_ret = (a64_fn)(uintptr_t)page;
+  a64_fn k_loop = (a64_fn)(uintptr_t)(page + 4);
+  a64_fn k_calls = (a64_fn)(uintptr_t)(page + 16);
   long callee = (long)(uintptr_t)nothing;
   if (only == NULL || strcmp(only, "gate-entry") == 0) run_gate_case("gate-entry", k_ret, 0, 0, 1000, seconds);
   if (only == NULL || strcmp(only, "gate-loop") == 0) run_gate_case("gate-loop", k_loop, 1000000, 0, 1, seconds);
@@ -391,7 +409,7 @@ int main(int argc, char **argv) {
 
 #ifdef __wasm64__
   if (run_gate_cases(only, seconds) != 0) {
-    fprintf(stderr, "pcre2-bench: cannot map the RV64 functions\n");
+    fprintf(stderr, "pcre2-bench: cannot map the AArch64 functions\n");
     return 2;
   }
 #endif

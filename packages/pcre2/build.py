@@ -5,10 +5,12 @@
 `.pc` files, `pcre2grep` and `pcre2test`.
 
 The library is WebAssembly. Its JIT, sljit, is a code generator that can target any CPU it
-has a backend for: here it emits RV64GC into memory mapped executable, and the kernel runs
-that code with its interpreter (wasmos `docs/abi.md` section 12). `pcre2_jit_match` enters
-it through a gate; the code calls PCRE2's C helpers through their function-table indices.
-`sljitConfigPre.h` names the target; sljit itself is not changed.
+has a backend for: here it emits AArch64 (A64) into memory mapped executable, and the kernel
+runs that code with its interpreter and hot-region tier (wasmos `docs/abi.md` section 12.9).
+`pcre2_jit_match` enters it through a gate; the code calls PCRE2's C helpers through their
+function-table indices. `sljitConfigPre.h` names the target; `sljitNativeARM_64.c` gets one
+small patch so calls to Wasm function-table indices (< DYN_BASE) use `MOVZ/MOVK + BLR`
+instead of PC-relative `BL` (which would drop their low 2 bits).
 
 Not linked with `--dyncall-may-fork`: nothing under generated code forks unless a callout
 the program installs does, and that program can link with the flag itself.
@@ -34,8 +36,8 @@ LIBS = ("libpcre2-8.so.0", "libpcre2-16.so.0", "libpcre2-32.so.0", "libpcre2-pos
 
 
 # pcre2grep runs the program of a callout script (`(?C"/bin/echo|...")`) with `fork` and
-# `execv`. The callout is called from the pattern's code, which under the JIT is RV64 code,
-# and a `fork` under RV64 code needs every loaded module linked with `--dyncall-may-fork`,
+# `execv`. The callout is called from the pattern's code, which under the JIT is AArch64 code,
+# and a `fork` under dynamic code needs every loaded module linked with `--dyncall-may-fork`,
 # libc included (wasmos `docs/abi.md` section 12.6), which the published libc is not. Starting
 # a program needs no copy of the process: `posix_spawn` does the same with `SYS_spawn`
 # (section 9). `execv` does not search PATH and neither does `posix_spawn`; a program that
@@ -65,12 +67,38 @@ GREP_INCLUDE = "#include <sys/wait.h>\n"
 GREP_INCLUDES = "#include <sys/wait.h>\n#include <spawn.h>\nextern char **environ;\n"
 
 
+# On wasm64, C function pointers are Wasm function-table indices (< DYN_BASE = 0x1000000)
+# and are not 4-byte aligned. sljit's AArch64 backend converts jumps/calls within +/-128 MiB
+# into PC-relative B/BL/B.cond, which shift the offset right by 2 and silently drop the low
+# 2 bits of a function-table index. Force calls/jumps to targets below DYN_BASE to use the
+# 32-bit absolute MOVZ/MOVK + BLR path instead.
+SLJIT_DETECT_OLD = """\tif (jump->flags & IS_COND) {
+\t\tdiff += SSIZE_OF(ins);"""
+SLJIT_DETECT_NEW = """\t/* wasmos: Wasm function-table indices (< DYN_BASE) are not 4-byte aligned. */
+\tif ((jump->flags & JUMP_ADDR) && target_addr < 0x1000000ul) {
+\t\tif (jump->flags & IS_COND)
+\t\t\tcode_ptr[-1] -= (2 << 5);
+\t\tcode_ptr[2] = code_ptr[0];
+\t\treturn code_ptr + 2;
+\t}
+
+\tif (jump->flags & IS_COND) {
+\t\tdiff += SSIZE_OF(ins);"""
+
+
 def patch_source() -> None:
     config_sub = SRC / "config.sub"
     text = config_sub.read_text(encoding="utf-8", errors="replace")
     if "wasm64" not in text:
         config_sub.write_text(text.replace("wasm32", "wasm32 | wasm64"), encoding="utf-8")
     shutil.copy2(PKG_DIR / "sljitConfigPre.h", SRC / "deps/sljit/sljit_src/sljitConfigPre.h")
+
+    sljit_arm64 = SRC / "deps/sljit/sljit_src/sljitNativeARM_64.c"
+    arm64_text = sljit_arm64.read_text(encoding="utf-8")
+    if "Wasm function-table indices" not in arm64_text:
+        if arm64_text.count(SLJIT_DETECT_OLD) != 1:
+            raise SystemExit("sljitNativeARM_64.c: expected one IS_COND anchor in detect_jump_type")
+        sljit_arm64.write_text(arm64_text.replace(SLJIT_DETECT_OLD, SLJIT_DETECT_NEW, 1), encoding="utf-8")
 
     grep = SRC / "src/pcre2grep.c"
     text = grep.read_text(encoding="utf-8")
@@ -166,7 +194,7 @@ def main() -> None:
                 p.chmod(0o644)
 
     so = (DESTDIR / "usr/lib/libpcre2-8.so.0").resolve()
-    print(f"Built pcre2-{VERSION} with the RV64 JIT -> {so} ({so.stat().st_size} bytes)", flush=True)
+    print(f"Built pcre2-{VERSION} with the AArch64 JIT -> {so} ({so.stat().st_size} bytes)", flush=True)
 
 
 if __name__ == "__main__":
