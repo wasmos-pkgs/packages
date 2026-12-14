@@ -1,33 +1,36 @@
 #!/usr/bin/env python3
-"""Cross-compile Node.js for `wasm64-submilli-linux-musl`, with V8's JIT emitting RV64 code.
+"""Cross-compile Node.js for `wasm64-submilli-linux-musl`, with V8's JIT emitting AArch64 code.
 
-Node and V8 are WebAssembly. V8 is built for `target_cpu=riscv64` without its simulator: the
-code it generates, the builtins included, is RV64GC in memory mapped executable, and the kernel
-runs it (wasmos `docs/abi.md` section 12). C++ calls generated code through the gates `postlink`
+Node and V8 are WebAssembly. V8 is built for `target_cpu=arm64` without its simulator: the
+code it generates, the builtins included, is A64 in memory mapped executable, and the kernel
+runs it (wasmos `docs/abi.md` section 12.9). C++ calls generated code through the gates `postlink`
 writes; generated code calls C++ through function-table indices. `--jitless` is a run-time
 flag, so this one binary runs either way.
 
-The patches (`patches/*.patch`, applied in name order) say what differs from a riscv64 Linux
+The patches (`patches/*.patch`, applied in name order) say what differs from an arm64 Linux
 build; each hunk carries a `wasmos:` comment. In short:
 
-- V8 takes the host to be riscv64 when compiling for wasm64 (`V8_HOST_WASMOS`), so there is no
-  simulator and no RISC-V inline assembly; `V8_TARGET_WASMOS` marks the calling conventions of
+- V8 takes the host to be arm64 when compiling for wasm64 (`V8_HOST_WASMOS`), so there is no
+  simulator and no AArch64 inline assembly; `V8_TARGET_WASMOS` marks the calling conventions of
   the target in the code generator, which also runs in mksnapshot on the build machine.
-- mksnapshot's embedded builtins are RV64 code; they are linked as data and copied into
-  executable memory at start.
+- mksnapshot's embedded builtins are AArch64 code; they are linked as data and copied into
+  executable memory at start, after switching the process's dynamic-code architecture to
+  `EM_AARCH64` (`prctl(PR_SET_DYNCODE_ARCH, 183)`).
+- Instruction-cache flushing (`CpuFeatures::FlushICache`) runs a small AArch64 `ic ivau` stub
+  mapped executable once per process.
 - libuv, llhttp and abseil: thread start through a typed trampoline, no undici-only Wasm hooks,
-  no RISC-V `ucontext`.
-- V8's RISC-V macro assembler instantiates a template maglev calls, which GCC, the host compiler
-  of a Linux build machine, does not emit by itself.
-- gyp: no `-march`, `-pie` or `-latomic` for the target; a macOS build machine builds the host
-  tools with Apple's sources (`host_os=mac`).
-- V8 gives `mmap` no random address hints (patch 0011): its RISC-V hints span 1 TiB, and under a
-  task size that large they scatter heap pages until no gap is left for a 4 GiB reservation.
-- V8's WebAssembly trap handler is on (patch 0012), as on riscv64 Linux: the kernel gives a
-  `SIGSEGV` handler the registers of the RV64 code that faulted, and takes back the pc the
-  handler sets. Without it, Wasm code checks bounds against a per-isolate copy of the memory
-  size, which another isolate's `memory.grow` of a shared memory updates only at its next
-  interrupt check, so a thread could trap on memory another thread had just grown.
+  no host `ucontext` PC extraction.
+- gyp: no `-mbranch-protection=standard`, `-pie` or `-latomic` for the target, and
+  `--with-arm-fpu=vfp` so bundled zlib does not compile ARM NEON C intrinsics; a macOS build
+  machine builds the host tools with Apple's sources (`host_os=mac`).
+- V8 gives `mmap` no random address hints (patch 0011): under a large task size random hints
+  scatter heap pages until no gap is left for a 4 GiB reservation.
+- V8's WebAssembly trap handler is on (patch 0012), as on arm64 Linux: the kernel gives a
+  `SIGSEGV` handler the registers of the AArch64 code that faulted (`struct user_pt_regs` via
+  `__reserved[1]`), and takes back the pc the handler sets. Without it, Wasm code checks bounds
+  against a per-isolate copy of the memory size, which another isolate's `memory.grow` of a
+  shared memory updates only at its next interrupt check, so a thread could trap on memory
+  another thread had just grown.
 - `memory.copy`, `memory.fill` and `memory.init` still check bounds in C++ against that copy, so
   they ask the backing store of a shared memory for its size now before they trap (patch 0013).
   Native Linux has the same race, but its interrupt comes within microseconds; on wasmos a
@@ -40,11 +43,11 @@ build; each hunk carries a `wasmos:` comment. In short:
 and `process.dlopen` loads addons: a `.node` file is a WebAssembly side module (wasmos
 `docs/abi.md` section 13) that binds N-API, libuv and V8 against `node`. `config.gypi` records
 `node_wasmos`, so node-gyp, which reads it from `/usr/include/node`
-(`--use-prefix-to-find-headers`), builds addons for this target and not for RV64.
+(`--use-prefix-to-find-headers`), builds addons for this target and not for native arm64.
 
 The inspector (`node:inspector`, `--inspect`) is built. Its CPU profiler samples on `SIGPROF`;
-a wasmos signal frame holds no RV64 registers, so a sample walks the JS stack from the last exit
-frame, bounded below by the handler's own stack (patch 0010).
+a wasmos signal frame holds no AArch64 registers, so a sample walks the JS stack from the last
+exit frame, bounded below by the handler's own stack (patch 0010).
 
 Not yet: Node's startup snapshot and code cache (they
 need the target `node` to run at build time), the bundled libffi (`node:ffi`), Temporal (Rust),
@@ -71,7 +74,9 @@ VERSION = "26.14.0"
 
 CONFIGURE_FLAGS = [
     "--dest-os=linux",
-    "--dest-cpu=riscv64",
+    "--dest-cpu=arm64",
+    # Bundled zlib enables ARM NEON / CRC32 C intrinsics when arm_fpu=="neon" (the arm64 default).
+    "--with-arm-fpu=vfp",
     "--cross-compiling",
     "--without-node-snapshot",
     "--without-node-code-cache",

@@ -1,0 +1,562 @@
+diff --git a/deps/v8/include/v8config.h b/deps/v8/include/v8config.h
+index d8978c28..71a90bbe 100644
+--- a/deps/v8/include/v8config.h
++++ b/deps/v8/include/v8config.h
+@@ -897,6 +897,20 @@
+ #elif defined(__s390x__)
+ #define V8_HOST_ARCH_S390X 1
+ #define V8_HOST_ARCH_64_BIT 1
++#elif defined(__wasm64__)
++// wasmos (wasm64-submilli-linux-musl): V8 itself is WebAssembly, and the code
++// it generates is AArch64 (A64), which the kernel runs (wasmos docs/abi.md
++// section 12.9). To V8 the host is arm64: generated code is called directly,
++// through the gate, and not through the simulator. V8_HOST_WASMOS marks what
++// differs from an ARM64 CPU: no inline assembly, no ARM64 ucontext.
++#define V8_HOST_ARCH_ARM64 1
++#define V8_HOST_ARCH_64_BIT 1
++#define V8_HOST_WASMOS 1
++// Generated code follows the conventions of this target wherever it is
++// generated: the build also defines V8_TARGET_WASMOS for mksnapshot.
++#if !defined(V8_TARGET_WASMOS)
++#define V8_TARGET_WASMOS 1
++#endif
+ #elif defined(__riscv) || defined(__riscv__)
+ #if __riscv_xlen == 64
+ #define V8_HOST_ARCH_RISCV64 1
+@@ -937,6 +951,9 @@
+ #define V8_TARGET_ARCH_PPC64 1
+ #elif defined(__s390x__)
+ #define V8_TARGET_ARCH_S390X 1
++#elif defined(__wasm64__)
++// wasmos: see V8_HOST_WASMOS above.
++#define V8_TARGET_ARCH_ARM64 1
+ #elif defined(__riscv) || defined(__riscv__)
+ #if __riscv_xlen == 64
+ #define V8_TARGET_ARCH_RISCV64 1
+diff --git a/deps/v8/src/base/build_config.h b/deps/v8/src/base/build_config.h
+index ee745539..b0e3fd49 100644
+--- a/deps/v8/src/base/build_config.h
++++ b/deps/v8/src/base/build_config.h
+@@ -85,7 +85,12 @@
+ // The minimal supported page size by the operation system. Any region aligned
+ // to that size needs to be individually protectable via
+ // {base::OS::SetPermission} and friends.
+-#if (defined(V8_OS_MACOS) && defined(V8_HOST_ARCH_ARM64)) ||         \
++#if V8_HOST_WASMOS || V8_TARGET_WASMOS
++// wasmos: pages are 64kB, the WebAssembly page size. mksnapshot uses the same
++// value (V8_TARGET_WASMOS), even on a macOS arm64 host, so that tables in the
++// snapshot are laid out as at run time.
++constexpr int kMinimumOSPageSize = 64 * 1024;
++#elif (defined(V8_OS_MACOS) && defined(V8_HOST_ARCH_ARM64)) ||       \
+     (defined(V8_OS_ANDROID) &&                                       \
+      (defined(V8_HOST_ARCH_ARM64) || defined(V8_HOST_ARCH_X64))) ||  \
+     defined(V8_HOST_ARCH_LOONG64) || defined(V8_HOST_ARCH_MIPS64) || \
+diff --git a/deps/v8/src/base/cpu.cc b/deps/v8/src/base/cpu.cc
+index f64e1e71..c6206c5b 100644
+--- a/deps/v8/src/base/cpu.cc
++++ b/deps/v8/src/base/cpu.cc
+@@ -894,6 +894,10 @@
+       IsProcessorFeaturePresent(PF_ARM_V8_CRYPTO_INSTRUCTIONS_AVAILABLE);
+ 
+ #elif V8_OS_LINUX
++#if V8_HOST_WASMOS
++  // wasmos (docs/abi.md 12.9, 18.4): base A64, FP, AdvSIMD (NEON), CRC32, LSE.
++  has_lse_ = true;
++#else
+   // Try to extract the list of CPU features from ELF hwcaps.
+   uint64_t hwcaps, hwcaps2;
+   std::tie(hwcaps, hwcaps2) = ReadELFHWCaps();
+@@ -920,6 +924,7 @@
+     has_sha3_ = HasListItem(features, "sha3");
+     delete[] features;
+   }
++#endif  // V8_HOST_WASMOS
+ #elif V8_OS_DARWIN
+ #if V8_OS_IOS
+   int64_t feat_jscvt = 0;
+diff --git a/deps/v8/src/base/fpu.cc b/deps/v8/src/base/fpu.cc
+index 11111111..22222222 100644
+--- a/deps/v8/src/base/fpu.cc
++++ b/deps/v8/src/base/fpu.cc
+@@ -54,7 +54,9 @@
+ #error "Unsupported compiler"
+ #endif
+ 
+-#elif defined(V8_HOST_ARCH_ARM64) || defined(V8_HOST_ARCH_ARM)
++// wasmos: no ARM64 inline assembly (mrs/msr FPCR) in WebAssembly C++ code.
++#elif (defined(V8_HOST_ARCH_ARM64) && !defined(V8_HOST_WASMOS)) || \
++    defined(V8_HOST_ARCH_ARM)
+ 
+ namespace {
+ // Bit 24 is the flush-to-zero mode control bit. Setting it to 1 flushes
+diff --git a/deps/v8/src/base/immediate-crash.h b/deps/v8/src/base/immediate-crash.h
+index 11111111..22222222 100644
+--- a/deps/v8/src/base/immediate-crash.h
++++ b/deps/v8/src/base/immediate-crash.h
+@@ -68,7 +68,8 @@
+ #define TRAP_SEQUENCE1_() asm volatile("bkpt #0")
+ #define TRAP_SEQUENCE2_() asm volatile("udf #0")
+ 
+-#elif V8_HOST_ARCH_ARM64
++// wasmos: no ARM64 inline assembly in WebAssembly C++ code; fall through to __builtin_trap().
++#elif V8_HOST_ARCH_ARM64 && !V8_HOST_WASMOS
+ 
+ // This will always generate a SIGTRAP on arm64.
+ // TODO(https://crbug.com/958675): Remove brk from this sequence.
+diff --git a/deps/v8/src/base/platform/platform-posix.cc b/deps/v8/src/base/platform/platform-posix.cc
+index 93639103..a1b7d48e 100644
+--- a/deps/v8/src/base/platform/platform-posix.cc
++++ b/deps/v8/src/base/platform/platform-posix.cc
+@@ -822,7 +822,9 @@
+ 
+ 
+ void OS::DebugBreak() {
+-#if V8_HOST_ARCH_ARM
++#if V8_HOST_WASMOS
++  __builtin_trap();
++#elif V8_HOST_ARCH_ARM
+   asm("bkpt 0");
+ #elif V8_HOST_ARCH_ARM64
+   asm("brk 0");
+diff --git a/deps/v8/src/base/platform/yield-processor.h b/deps/v8/src/base/platform/yield-processor.h
+index 11111111..22222222 100644
+--- a/deps/v8/src/base/platform/yield-processor.h
++++ b/deps/v8/src/base/platform/yield-processor.h
+@@ -40,7 +40,8 @@
+ 
+ #if defined(V8_HOST_ARCH_IA32) || defined(V8_HOST_ARCH_X64)
+ #define YIELD_PROCESSOR __asm__ __volatile__("pause")
+-#elif defined(V8_HOST_ARCH_ARM64) || \
++// wasmos: no ARM64 inline assembly (isb) in WebAssembly C++ code.
++#elif (defined(V8_HOST_ARCH_ARM64) && !defined(V8_HOST_WASMOS)) || \
+     (defined(V8_HOST_ARCH_ARM) && __ARM_ARCH >= 6)
+ #define YIELD_PROCESSOR __asm__ __volatile__("isb" ::: "memory")
+ #elif defined(V8_HOST_ARCH_MIPS64EL) && __mips_isa_rev >= 2
+diff --git a/deps/v8/src/builtins/arm64/builtins-arm64.cc b/deps/v8/src/builtins/arm64/builtins-arm64.cc
+index 11111111..22222222 100644
+--- a/deps/v8/src/builtins/arm64/builtins-arm64.cc
++++ b/deps/v8/src/builtins/arm64/builtins-arm64.cc
+@@ -4487,11 +4487,22 @@
+   // call in a callee-saved register.
+   static constexpr Register argc = x22;
+ 
++#if V8_TARGET_WASMOS
++  // wasmos (wasmos docs/abi.md section 12.2, 12.9): a C++ function that returns
++  // a struct of two words takes the address for it as a hidden first argument
++  // (x0), as the WebAssembly C ABI has it, instead of returning it in x0 and x1.
++  // Two stack slots above the saved return address hold the result.
++  const bool pair_via_pointer = result_size == 2;
++  CHECK(!pair_via_pointer || !switch_to_central_stack);
++#else
++  const bool pair_via_pointer = false;
++#endif
++
+   // Enter the exit frame.
+   const int kNoExtraSpace = 0;
+   FrameScope scope(masm, StackFrame::MANUAL);
+   __ EnterExitFrame(
+-      x10, kNoExtraSpace,
++      x10, pair_via_pointer ? 2 : kNoExtraSpace,
+       builtin_exit_frame ? StackFrame::BUILTIN_EXIT : StackFrame::EXIT);
+ 
+   if (argv_mode == ArgvMode::kStack) {
+@@ -4536,12 +4546,23 @@
+   static constexpr Register argv = x1;
+   static_assert(!AreAliased(argc_input, argc, target, argv));
+ 
+-  // Prepare AAPCS64 arguments to pass to the builtin.
+-  static_assert(argc_input == x0);  // Already in the right spot.
+-  static_assert(argv == x1);        // Already in the right spot.
+-  __ Mov(x2, ER::isolate_address());
++  if (pair_via_pointer) {
++    // x0 = result, x1 = argc, x2 = argv, x3 = isolate
++    __ Mov(x3, ER::isolate_address());
++    __ Mov(x2, argv);
++    __ Mov(x1, argc_input);
++    __ Add(x0, sp, kSystemPointerSize);
++  } else {
++    // Prepare AAPCS64 arguments to pass to the builtin.
++    static_assert(argc_input == x0);  // Already in the right spot.
++    static_assert(argv == x1);        // Already in the right spot.
++    __ Mov(x2, ER::isolate_address());
++  }
+ 
+   __ StoreReturnAddressAndCall(target);
++  if (pair_via_pointer) {
++    __ Ldp(x0, x1, MemOperand(sp, kSystemPointerSize));
++  }
+ 
+   // Result returned in x0 or x1:x0 - do not destroy these registers!
+ 
+diff --git a/deps/v8/src/codegen/arm64/assembler-arm64.cc b/deps/v8/src/codegen/arm64/assembler-arm64.cc
+index 11111111..22222222 100644
+--- a/deps/v8/src/codegen/arm64/assembler-arm64.cc
++++ b/deps/v8/src/codegen/arm64/assembler-arm64.cc
+@@ -111,6 +111,14 @@
+ bool CpuFeatures::SupportsWasmSimd128() { return true; }
+ 
+ void CpuFeatures::ProbeImpl(bool cross_compile) {
++#if V8_TARGET_WASMOS
++  // wasmos (docs/abi.md 12.9, 18.4): base A64, FP, AdvSIMD (NEON), CRC32, LSE.
++  // Applies to both mksnapshot (on any host) and runtime so no unsupported
++  // optional feature (JSCVT, DotProd, PMULL, SHA3, FP16, CSSC, HBC, MOPS) is
++  // ever emitted.
++  supported_ |= CpuFeatureSet{LSE};
++  return;
++#endif
+   // Only use statically determined features for cross compile (snapshot).
+   if (cross_compile) {
+     supported_ |= CpuFeaturesFromCompiler();
+diff --git a/deps/v8/src/codegen/arm64/cpu-arm64.cc b/deps/v8/src/codegen/arm64/cpu-arm64.cc
+index 11111111..22222222 100644
+--- a/deps/v8/src/codegen/arm64/cpu-arm64.cc
++++ b/deps/v8/src/codegen/arm64/cpu-arm64.cc
+@@ -18,13 +18,21 @@
+ #include <windows.h>
+ #endif
+ 
++#if defined(V8_HOST_WASMOS)
++#include <string.h>
++#include <sys/mman.h>
++#include <sys/prctl.h>
++#include <unistd.h>
++#endif
++
+ namespace v8 {
+ namespace internal {
+ 
+ class CacheLineSizes {
+  public:
+   CacheLineSizes() {
+-#if !defined(V8_HOST_ARCH_ARM64) || defined(V8_OS_WIN) || defined(__APPLE__)
++#if !defined(V8_HOST_ARCH_ARM64) || defined(V8_OS_WIN) || defined(__APPLE__) || \
++    defined(V8_HOST_WASMOS)
+     cache_type_register_ = 0;
+ #else
+     // Copy the content of the cache type register to a core register.
+@@ -47,7 +55,34 @@
+ };
+ 
+ void CpuFeatures::FlushICache(void* address, size_t length) {
+-#if defined(V8_HOST_ARCH_ARM64)
++#if defined(V8_HOST_WASMOS)
++  // wasmos (docs/abi.md 12.9): flush each 64-byte line with `ic ivau` via a
++  // small AArch64 stub mapped executable once per process.
++  if (length == 0) return;
++  using FlushFn = void (*)(uintptr_t, uintptr_t);
++  static const FlushFn flush_stub = []() -> FlushFn {
++    // PR_SET_DYNCODE_ARCH = 0x534d4c01, EM_AARCH64 = 183.
++    prctl(0x534d4c01, 183UL, 0, 0, 0);
++    static const uint32_t kCode[] = {
++        0x927ae400u,  // and  x0, x0, #~63
++        0xeb01001fu,  // cmp  x0, x1
++        0x54000082u,  // b.hs +16 (ret)
++        0xd50b7520u,  // ic   ivau, x0
++        0x91010000u,  // add  x0, x0, #64
++        0x17fffffcu,  // b    -16 (cmp)
++        0xd65f03c0u,  // ret
++    };
++    const size_t page = static_cast<size_t>(sysconf(_SC_PAGESIZE));
++    void* p = mmap(nullptr, page, PROT_READ | PROT_WRITE,
++                   MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
++    CHECK_NE(p, MAP_FAILED);
++    memcpy(p, kCode, sizeof(kCode));
++    CHECK_EQ(0, mprotect(p, page, PROT_READ | PROT_EXEC));
++    return reinterpret_cast<FlushFn>(p);
++  }();
++  const uintptr_t start = reinterpret_cast<uintptr_t>(address);
++  flush_stub(start, start + length);
++#elif defined(V8_HOST_ARCH_ARM64)
+ #if defined(V8_OS_WIN)
+   ::FlushInstructionCache(GetCurrentProcess(), address, length);
+ #elif defined(V8_OS_DARWIN)
+diff --git a/deps/v8/src/execution/arm64/simulator-arm64.cc b/deps/v8/src/execution/arm64/simulator-arm64.cc
+index 11111111..22222222 100644
+--- a/deps/v8/src/execution/arm64/simulator-arm64.cc
++++ b/deps/v8/src/execution/arm64/simulator-arm64.cc
+@@ -852,6 +852,16 @@
+           arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10,
+           arg11, arg12, arg13, arg14, arg15, arg16, arg17, arg18, arg19);
+ 
++#if V8_TARGET_WASMOS
++      // wasmos: the generated code passes the address for the pair in x0,
++      // as WebAssembly's C ABI does (Generate_CEntry). Write it there; x0
++      // and x1 stay as they are, as for a function without a result.
++      ObjectPair result = UnsafeGenericFunctionCall(
++          external, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9,
++          arg10, arg11, arg12, arg13, arg14, arg15, arg16, arg17, arg18, arg19,
++          0);
++      memcpy(reinterpret_cast<void*>(arg0), &result, sizeof(result));
++#else
+       ObjectPair result = UnsafeGenericFunctionCall(
+           external, arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9,
+           arg10, arg11, arg12, arg13, arg14, arg15, arg16, arg17, arg18, arg19);
+@@ -880,6 +890,7 @@
+ #endif
+       set_xreg(0, static_cast<int64_t>(result.x));
+       set_xreg(1, static_cast<int64_t>(result.y));
++#endif
+       break;
+     }
+ 
+diff --git a/deps/v8/src/execution/clobber-registers.cc b/deps/v8/src/execution/clobber-registers.cc
+index 11111111..22222222 100644
+--- a/deps/v8/src/execution/clobber-registers.cc
++++ b/deps/v8/src/execution/clobber-registers.cc
+@@ -44,7 +44,8 @@
+       "%%" #R ::            \
+           :);
+ 
+-#elif V8_HOST_ARCH_ARM64 && V8_TARGET_ARCH_ARM64
++// wasmos: no ARM64 inline assembly in WebAssembly C++ code.
++#elif V8_HOST_ARCH_ARM64 && V8_TARGET_ARCH_ARM64 && !V8_HOST_WASMOS
+ #define CLOBBER_REGISTER(R) __asm__ volatile("fmov " #R ",xzr" :::);
+ 
+ #elif V8_HOST_ARCH_LOONG64 && V8_TARGET_ARCH_LOONG64
+diff --git a/deps/v8/src/execution/isolate.cc b/deps/v8/src/execution/isolate.cc
+index e9425533..22b2cfbf 100644
+--- a/deps/v8/src/execution/isolate.cc
++++ b/deps/v8/src/execution/isolate.cc
+@@ -177,6 +177,14 @@
+ #include "src/execution/simulator-base.h"
+ #endif
+ 
++#if V8_HOST_WASMOS
++#include <sys/mman.h>
++#include <sys/prctl.h>
++#include <unistd.h>
++
++#include "src/codegen/flush-instruction-cache.h"
++#endif
++
+ extern "C" const uint8_t v8_Default_embedded_blob_code_[];
+ extern "C" uint32_t v8_Default_embedded_blob_code_size_;
+ extern "C" const uint8_t v8_Default_embedded_blob_data_[];
+@@ -197,9 +205,35 @@
+ #define TRACE_ISOLATE(tag)
+ #endif
+ 
++#if V8_HOST_WASMOS
++// wasmos (wasm64-submilli-linux-musl): the builtins are AArch64 code, and the
++// kernel runs only code in memory mapped with PROT_EXEC (wasmos docs/abi.md
++// section 12.9). The blob linked into the module is data, so switch dynamic
++// code execution to EM_AARCH64 and copy the blob once per process into
++// executable memory. The builtins are position independent: V8 moves them the
++// same way when it remaps them into the code range for short builtin calls.
++const uint8_t* DefaultEmbeddedBlobCode() {
++  static const uint8_t* const code = [] {
++    // PR_SET_DYNCODE_ARCH = 0x534d4c01, EM_AARCH64 = 183.
++    prctl(0x534d4c01, 183UL, 0, 0, 0);
++    const size_t size = v8_Default_embedded_blob_code_size_;
++    const size_t page = static_cast<size_t>(sysconf(_SC_PAGESIZE));
++    const size_t mapped = (size + page - 1) / page * page;
++    void* p = mmap(nullptr, mapped, PROT_READ | PROT_WRITE,
++                   MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
++    CHECK_NE(p, MAP_FAILED);
++    memcpy(p, v8_Default_embedded_blob_code_, size);
++    CHECK_EQ(0, mprotect(p, mapped, PROT_READ | PROT_EXEC));
++    FlushInstructionCache(p, size);
++    return static_cast<const uint8_t*>(p);
++  }();
++  return code;
++}
++#else
+ const uint8_t* DefaultEmbeddedBlobCode() {
+   return v8_Default_embedded_blob_code_;
+ }
++#endif  // V8_HOST_WASMOS
+ uint32_t DefaultEmbeddedBlobCodeSize() {
+   return v8_Default_embedded_blob_code_size_;
+ }
+diff --git a/deps/v8/src/heap/base/asm/arm64/push_registers_asm.cc b/deps/v8/src/heap/base/asm/arm64/push_registers_asm.cc
+index 11111111..22222222 100644
+--- a/deps/v8/src/heap/base/asm/arm64/push_registers_asm.cc
++++ b/deps/v8/src/heap/base/asm/arm64/push_registers_asm.cc
+@@ -16,6 +16,23 @@
+ // Calling convention source:
+ // https://en.wikipedia.org/wiki/Calling_convention#ARM_(A64)
+ 
++#if defined(__wasm__)
++// wasmos (wasm64-submilli-linux-musl): V8 is WebAssembly, so there are no
++// registers to push and no assembly. WebAssembly locals cannot be scanned at
++// all; what can be is the C stack in linear memory (__stack_pointer), which
++// AArch64 code shares (wasmos docs/abi.md section 12.2, 12.9). A local whose
++// address is taken lives there, below every frame of the callers.
++#include <stdint.h>
++
++#include "src/heap/base/stack.h"
++
++extern "C" void PushAllRegistersAndIterateStack(
++    heap::base::Stack* stack, void* argument,
++    heap::base::Stack::IterateStackCallback callback) {
++  volatile uintptr_t marker = 0;
++  callback(stack, argument, const_cast<uintptr_t*>(&marker));
++}
++#else
+ asm(
+ #if defined(__APPLE__)
+     ".globl _PushAllRegistersAndIterateStack            \n"
+@@ -86,3 +103,4 @@
+     ".Lfunc_end0-PushAllRegistersAndIterateStack\n"
+ #endif  // !defined(__APPLE__) && !defined(_WIN64)
+ );
++#endif  // defined(__wasm__)
+diff --git a/deps/v8/src/heap/base/memory-tagging.cc b/deps/v8/src/heap/base/memory-tagging.cc
+index 11111111..22222222 100644
+--- a/deps/v8/src/heap/base/memory-tagging.cc
++++ b/deps/v8/src/heap/base/memory-tagging.cc
+@@ -8,7 +8,8 @@
+ #include "src/base/logging.h"
+ #include "v8config.h"
+ 
+-#define SUPPORTS_MTE V8_OS_LINUX&& V8_HOST_ARCH_ARM64
++// wasmos: no ARM64 MTE inline assembly in WebAssembly C++ code.
++#define SUPPORTS_MTE (V8_OS_LINUX && V8_HOST_ARCH_ARM64 && !V8_HOST_WASMOS)
+ 
+ namespace heap::base {
+ 
+diff --git a/deps/v8/src/libsampler/sampler.cc b/deps/v8/src/libsampler/sampler.cc
+index 5b4b520b..d0b57698 100644
+--- a/deps/v8/src/libsampler/sampler.cc
++++ b/deps/v8/src/libsampler/sampler.cc
+@@ -434,6 +434,10 @@
+   state->fp = reinterpret_cast<void*>(mcontext.arm_fp);
+   state->lr = reinterpret_cast<void*>(mcontext.arm_lr);
+ #endif  // V8_LIBC_GLIBC && !V8_GLIBC_PREREQ(2, 4)
++#elif V8_HOST_WASMOS
++  // wasmos: the signal frame holds no AArch64 registers, and WebAssembly code
++  // has none to sample. The state stays empty.
++  (void)mcontext;
+ #elif V8_HOST_ARCH_ARM64
+   state->pc = reinterpret_cast<void*>(mcontext.pc);
+   state->sp = reinterpret_cast<void*>(mcontext.sp);
+diff --git a/deps/v8/src/objects/simd.cc b/deps/v8/src/objects/simd.cc
+index 11111111..22222222 100644
+--- a/deps/v8/src/objects/simd.cc
++++ b/deps/v8/src/objects/simd.cc
+@@ -25,7 +25,8 @@
+ #include <immintrin.h>
+ #endif
+ 
+-#ifdef V8_HOST_ARCH_ARM64
++// wasmos: C++ is WebAssembly, not native ARM64, so no <arm_neon.h>.
++#if defined(V8_HOST_ARCH_ARM64) && !defined(V8_HOST_WASMOS)
+ // We use Neon only on 64-bit ARM (because on 32-bit, some instructions and some
+ // types are not available). Note that ARM64 is guaranteed to have Neon.
+ #define NEON64
+diff --git a/deps/v8/src/wasm/wasm-objects.cc b/deps/v8/src/wasm/wasm-objects.cc
+index 4ccfbebb..7127b13f 100644
+--- a/deps/v8/src/wasm/wasm-objects.cc
++++ b/deps/v8/src/wasm/wasm-objects.cc
+@@ -1285,7 +1285,8 @@
+ 
+ MaybeDirectHandle<WasmMemoryMapDescriptor>
+ WasmMemoryMapDescriptor::NewFromAnonymous(Isolate* isolate, size_t length) {
+-#if V8_TARGET_OS_LINUX
++// wasmos: also V8_OS_LINUX, for mksnapshot built on a macOS host.
++#if V8_TARGET_OS_LINUX && V8_OS_LINUX
+   CHECK(v8_flags.experimental_wasm_memory_control);
+   DirectHandle<JSFunction> descriptor_ctor(
+       isolate->native_context()->wasm_memory_map_descriptor_constructor(),
+diff --git a/deps/v8/tools/snapshot/embedded_s_to_c.py b/deps/v8/tools/snapshot/embedded_s_to_c.py
+new file mode 100644
+index 00000000..9d08e1c7
+--- /dev/null
++++ b/deps/v8/tools/snapshot/embedded_s_to_c.py
+@@ -0,0 +1,96 @@
++#!/usr/bin/env python3
++"""Turn mksnapshot's embedded.S (generic writer) into C, for wasmos.
++
++wasmos (wasm64-submilli-linux-musl): V8 is WebAssembly and its builtins are
++AArch64 code, which the WebAssembly assembler cannot take as an object file. The
++blob only has to exist as bytes: V8 copies the code into executable memory at
++start (DefaultEmbeddedBlobCode in src/execution/isolate.cc). This script keeps
++the four symbols V8 reads and drops every label inside the blobs.
++
++Usage: embedded_s_to_c.py embedded.S embedded.c
++"""
++
++import re
++import sys
++
++SIZES = {".byte": 1, ".long": 4, ".quad": 8, ".octa": 16}
++BLOBS = ("v8_Default_embedded_blob_code_", "v8_Default_embedded_blob_data_")
++SIZE_SYMBOLS = ("v8_Default_embedded_blob_code_size_", "v8_Default_embedded_blob_data_size_")
++LABEL = re.compile(r"^([A-Za-z_.$][\w.$]*):$")
++
++
++def parse(path):
++    blobs = {}
++    sizes = {}
++    current = None  # name of the blob being collected
++    pending_size = None  # name of a uint32 symbol whose .long comes next
++    for raw in open(path, encoding="utf-8"):
++        line = raw.strip()
++        if not line or line.startswith("//"):
++            continue
++        label = LABEL.match(line)
++        if label:
++            name = label.group(1)
++            if name in BLOBS:
++                current = name
++                blobs[current] = bytearray()
++            elif name in SIZE_SYMBOLS:
++                current = None
++                pending_size = name
++            continue
++        directive, _, rest = line.partition(" ")
++        if directive == ".section":
++            current = None
++            continue
++        if directive == ".balign" and current is not None:
++            align = int(rest, 0)
++            data = blobs[current]
++            data.extend(b"\0" * (-len(data) % align))
++            continue
++        if directive in SIZES:
++            values = [int(v.strip(), 0) for v in rest.split(",") if v.strip()]
++            if pending_size is not None:
++                if directive != ".long" or len(values) != 1:
++                    raise SystemExit(f"{path}: unexpected value for {pending_size}: {line}")
++                sizes[pending_size] = values[0]
++                pending_size = None
++            elif current is not None:
++                width = SIZES[directive]
++                for v in values:
++                    blobs[current].extend(v.to_bytes(width, "little"))
++            continue
++    for name in BLOBS:
++        if name not in blobs:
++            raise SystemExit(f"{path}: no {name}")
++    for blob, size in zip(BLOBS, SIZE_SYMBOLS):
++        if size not in sizes:
++            raise SystemExit(f"{path}: no {size}")
++        if len(blobs[blob]) < sizes[size]:
++            raise SystemExit(f"{path}: {blob} has {len(blobs[blob])} bytes, {size} says {sizes[size]}")
++    return blobs, sizes
++
++
++def write(path, blobs, sizes):
++    with open(path, "w", encoding="utf-8") as out:
++        out.write("// Generated by embedded_s_to_c.py from mksnapshot's embedded.S. Do not edit.\n")
++        out.write("#include <stdint.h>\n\n")
++        for name in BLOBS:
++            data = blobs[name]
++            out.write(f"__attribute__((aligned(4096))) const uint8_t {name}[{max(len(data), 1)}] = {{\n")
++            for i in range(0, len(data), 32):
++                out.write(",".join(str(b) for b in data[i:i + 32]))
++                out.write(",\n")
++            out.write("};\n\n")
++        for name in SIZE_SYMBOLS:
++            out.write(f"uint32_t {name} = {sizes[name]}u;\n")
++
++
++def main():
++    if len(sys.argv) != 3:
++        raise SystemExit(__doc__)
++    blobs, sizes = parse(sys.argv[1])
++    write(sys.argv[2], blobs, sizes)
++
++
++if __name__ == "__main__":
++    main()
