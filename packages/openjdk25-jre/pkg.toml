@@ -1,10 +1,10 @@
 [package]
 name = "openjdk25-jre"
 version = "25.0.5.1"
-rev = 0
+rev = 1
 min_abi = 2
 kind = "runtime"
-description = "OpenJDK 25.0.5.1 LTS headless JRE for wasm64-submilli-linux-musl; HotSpot Server VM (C1/C2 emitting RV64GC code for the kernel's Cranelift tier)"
+description = "OpenJDK 25.0.5.1 LTS headless JRE for wasm64-submilli-linux-musl; HotSpot Server VM (C1/C2 emitting AArch64 code for the kernel's Cranelift tier)"
 license = "GPL-2.0-only WITH Classpath-exception-2.0"
 homepage = "https://openjdk.org/"
 build_deps = ["zlib"]

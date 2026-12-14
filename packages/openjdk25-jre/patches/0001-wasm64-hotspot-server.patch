@@ -1,5 +1,5 @@
 diff --git a/make/autoconf/basic.m4 b/make/autoconf/basic.m4
-index 2d3e071dd..265c6a352 100644
+index 2d3e071..265c6a3 100644
 --- a/make/autoconf/basic.m4
 +++ b/make/autoconf/basic.m4
 @@ -389,7 +389,7 @@ AC_DEFUN_ONCE([BASIC_SETUP_DEVKIT],
@@ -12,7 +12,7 @@ index 2d3e071dd..265c6a352 100644
    fi
  
 diff --git a/make/autoconf/flags-cflags.m4 b/make/autoconf/flags-cflags.m4
-index a2fbae9c4..c402991ab 100644
+index a2fbae9..c402991 100644
 --- a/make/autoconf/flags-cflags.m4
 +++ b/make/autoconf/flags-cflags.m4
 @@ -68,10 +68,13 @@ AC_DEFUN([FLAGS_SETUP_SHARED_LIBS],
@@ -31,7 +31,7 @@ index a2fbae9c4..c402991ab 100644
          SET_SHARED_LIBRARY_ORIGIN="-Wl,-z,origin $SET_EXECUTABLE_ORIGIN"
        fi
 diff --git a/make/autoconf/flags-ldflags.m4 b/make/autoconf/flags-ldflags.m4
-index 9d9fee79e..e938a1e7a 100644
+index 9d9fee7..e938a1e 100644
 --- a/make/autoconf/flags-ldflags.m4
 +++ b/make/autoconf/flags-ldflags.m4
 @@ -71,7 +71,11 @@ AC_DEFUN([FLAGS_SETUP_LDFLAGS_HELPER],
@@ -73,7 +73,7 @@ index 9d9fee79e..e938a1e7a 100644
        ${$1_CPU_LDFLAGS} ${$1_CPU_LDFLAGS_JVM_ONLY} ${$2EXTRA_LDFLAGS} \
        $REPRODUCIBLE_LDFLAGS $FILE_MACRO_LDFLAGS"
 diff --git a/make/autoconf/lib-std.m4 b/make/autoconf/lib-std.m4
-index e470cdbe6..08f97a487 100644
+index e470cdb..08f97a4 100644
 --- a/make/autoconf/lib-std.m4
 +++ b/make/autoconf/lib-std.m4
 @@ -70,10 +70,10 @@ AC_DEFUN_ONCE([LIB_SETUP_STD_LIBS],
@@ -92,7 +92,7 @@ index e470cdbe6..08f97a487 100644
      fi
    fi
 diff --git a/make/autoconf/libraries.m4 b/make/autoconf/libraries.m4
-index 5daacdc1c..6c623ce7f 100644
+index 5daacdc..6c623ce 100644
 --- a/make/autoconf/libraries.m4
 +++ b/make/autoconf/libraries.m4
 @@ -75,7 +75,8 @@ AC_DEFUN_ONCE([LIB_DETERMINE_DEPENDENCIES],
@@ -106,7 +106,7 @@ index 5daacdc1c..6c623ce7f 100644
    else
      NEEDS_LIB_ALSA=false
 diff --git a/make/common/JdkNativeCompilation.gmk b/make/common/JdkNativeCompilation.gmk
-index 0285669ff..2cfbb0f3f 100644
+index 0285669..2cfbb0f 100644
 --- a/make/common/JdkNativeCompilation.gmk
 +++ b/make/common/JdkNativeCompilation.gmk
 @@ -334,9 +334,11 @@ define SetupJdkNativeCompilationBody
@@ -144,7 +144,7 @@ index 0285669ff..2cfbb0f3f 100644
    endif
    # APPEND_LDFLAGS, if it exists, must be set after the origin flags
 diff --git a/make/modules/java.desktop/Lib.gmk b/make/modules/java.desktop/Lib.gmk
-index 830e0553c..50bf252a5 100644
+index 830e055..50bf252 100644
 --- a/make/modules/java.desktop/Lib.gmk
 +++ b/make/modules/java.desktop/Lib.gmk
 @@ -38,6 +38,7 @@ include lib/AwtLibraries.gmk
@@ -164,7 +164,7 @@ index 830e0553c..50bf252a5 100644
  ifeq ($(call isTargetOs, macosx), true)
    ##############################################################################
 diff --git a/make/modules/jdk.incubator.vector/Lib.gmk b/make/modules/jdk.incubator.vector/Lib.gmk
-index e6a05019f..556dc4691 100644
+index e6a0501..556dc46 100644
 --- a/make/modules/jdk.incubator.vector/Lib.gmk
 +++ b/make/modules/jdk.incubator.vector/Lib.gmk
 @@ -46,7 +46,7 @@ ifeq ($(INCLUDE_COMPILER2), true)
@@ -176,177 +176,189 @@ index e6a05019f..556dc4691 100644
      ifeq ($(call isTargetCpu, riscv64), true)
        LIBSLEEF_CFLAGS := -march=rv64gcv
      endif
-diff --git a/src/hotspot/cpu/riscv/icache_riscv.cpp b/src/hotspot/cpu/riscv/icache_riscv.cpp
-index 20de2dbb2..968817cd6 100644
---- a/src/hotspot/cpu/riscv/icache_riscv.cpp
-+++ b/src/hotspot/cpu/riscv/icache_riscv.cpp
-@@ -37,7 +37,11 @@ static int icache_flush(address addr, int lines, int magic) {
-   // all remote RISC-V harts execute a FENCE.I.
+diff --git a/src/hotspot/cpu/aarch64/assembler_aarch64.hpp b/src/hotspot/cpu/aarch64/assembler_aarch64.hpp
+index 573b451..e25cc5e 100644
+--- a/src/hotspot/cpu/aarch64/assembler_aarch64.hpp
++++ b/src/hotspot/cpu/aarch64/assembler_aarch64.hpp
+@@ -37,7 +37,11 @@
+ #ifdef __GNUC__
  
-   // We need to make sure stores happens before the I/D cache synchronization.
+ // __nop needs volatile so that compiler doesn't optimize it away
 +#if defined(__wasm64__)
++#define NOP() ((void)0);
++#else
+ #define NOP() asm volatile ("nop");
++#endif
+ 
+ #elif defined(_MSC_VER)
+ 
+diff --git a/src/hotspot/cpu/aarch64/copy_aarch64.hpp b/src/hotspot/cpu/aarch64/copy_aarch64.hpp
+index 5ccf2cd..dbe7508 100644
+--- a/src/hotspot/cpu/aarch64/copy_aarch64.hpp
++++ b/src/hotspot/cpu/aarch64/copy_aarch64.hpp
+@@ -54,6 +54,35 @@ static void pd_zero_to_bytes(void* to, size_t count) {
+ 
+ #ifndef _WINDOWS
+ 
++#if defined(__wasm64__)
++
++static void pd_conjoint_words(const HeapWord* from, HeapWord* to, size_t count) {
++  (void)memmove(to, from, count * HeapWordSize);
++}
++
++static void pd_disjoint_words(const HeapWord* from, HeapWord* to, size_t count) {
++  switch (count) {
++    case 8:  to[7] = from[7];   // fall through
++    case 7:  to[6] = from[6];   // fall through
++    case 6:  to[5] = from[5];   // fall through
++    case 5:  to[4] = from[4];   // fall through
++    case 4:  to[3] = from[3];   // fall through
++    case 3:  to[2] = from[2];   // fall through
++    case 2:  to[1] = from[1];   // fall through
++    case 1:  to[0] = from[0];   // fall through
++    case 0:  break;
++    default:
++      memcpy(to, from, count * HeapWordSize);
++      break;
++  }
++}
++
++static void pd_disjoint_words_atomic(const HeapWord* from, HeapWord* to, size_t count) {
++  shared_disjoint_words_atomic(from, to, count);
++}
++
++#else // !__wasm64__
++
+ #define COPY_SMALL(from, to, count)                                     \
+ {                                                                       \
+         long tmp0, tmp1, tmp2, tmp3;                                    \
+@@ -167,6 +196,8 @@ static void pd_disjoint_words_atomic(const HeapWord* from, HeapWord* to, size_t
+   _Copy_disjoint_words(from, to, count);
+ }
+ 
++#endif // __wasm64__
++
+ static void pd_aligned_conjoint_words(const HeapWord* from, HeapWord* to, size_t count) {
+   pd_conjoint_words(from, to, count);
+ }
+diff --git a/src/hotspot/cpu/aarch64/icache_aarch64.cpp b/src/hotspot/cpu/aarch64/icache_aarch64.cpp
+index a942406..e803327 100644
+--- a/src/hotspot/cpu/aarch64/icache_aarch64.cpp
++++ b/src/hotspot/cpu/aarch64/icache_aarch64.cpp
+@@ -25,6 +25,44 @@
+ 
+ #include "runtime/icache.hpp"
+ 
++#if defined(__wasm64__)
++#include <stdint.h>
++#include <string.h>
++#include <sys/mman.h>
++#include <sys/prctl.h>
++#include <unistd.h>
++
++void wasmos_a64_flush_icache(address start, int nbytes) {
++  if (nbytes <= 0) {
++    return;
++  }
 +  __atomic_thread_fence(__ATOMIC_SEQ_CST);
-+#else
-   __asm__ volatile("fence rw, rw" : : : "memory");
++  using FlushFn = void (*)(uintptr_t, uintptr_t);
++  static const FlushFn flush_stub = []() -> FlushFn {
++    // PR_SET_DYNCODE_ARCH = 0x534d4c01, EM_AARCH64 = 183 (wasmos docs/abi.md 12.9).
++    prctl(0x534d4c01, 183UL, 0, 0, 0);
++    static const uint32_t kCode[] = {
++      0x927ae400u, // and  x0, x0, #~63
++      0xeb01001fu, // cmp  x0, x1
++      0x54000082u, // b.hs +16 (ret)
++      0xd50b7520u, // ic   ivau, x0
++      0x91010000u, // add  x0, x0, #64
++      0x17fffffcu, // b    -16 (cmp)
++      0xd65f03c0u, // ret
++    };
++    size_t page = (size_t)sysconf(_SC_PAGESIZE);
++    void* p = mmap(nullptr, page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
++    guarantee(p != MAP_FAILED, "wasmos icache flush mmap failed");
++    memcpy(p, kCode, sizeof(kCode));
++    int rc = mprotect(p, page, PROT_READ | PROT_EXEC);
++    guarantee(rc == 0, "wasmos icache flush mprotect failed");
++    return reinterpret_cast<FlushFn>(p);
++  }();
++  uintptr_t addr = reinterpret_cast<uintptr_t>(start);
++  flush_stub(addr, addr + (uintptr_t)nbytes);
++}
 +#endif
- 
-   uintptr_t end = (uintptr_t)addr + ((uintptr_t)lines << ICache::log2_line_size);
-   RiscvFlushIcache::flush((uintptr_t)addr, end);
-diff --git a/src/hotspot/cpu/riscv/riscv.ad b/src/hotspot/cpu/riscv/riscv.ad
-index 37fd78370..7f916a165 100644
---- a/src/hotspot/cpu/riscv/riscv.ad
-+++ b/src/hotspot/cpu/riscv/riscv.ad
-@@ -7599,7 +7599,7 @@ instruct maxF_reg_reg(fRegF dst, fRegF src1, fRegF src2, rFlagsReg cr) %{
-   ins_encode %{
-     __ minmax_fp(as_FloatRegister($dst$$reg),
-                  as_FloatRegister($src1$$reg), as_FloatRegister($src2$$reg),
--                 __ FLOAT_TYPE::single_precision, false /* is_min */);
-+                 C2_MacroAssembler::FLOAT_TYPE::single_precision, false /* is_min */);
-   %}
- 
-   ins_pipe(pipe_class_default);
-@@ -7630,7 +7630,7 @@ instruct minF_reg_reg(fRegF dst, fRegF src1, fRegF src2, rFlagsReg cr) %{
-   ins_encode %{
-     __ minmax_fp(as_FloatRegister($dst$$reg),
-                  as_FloatRegister($src1$$reg), as_FloatRegister($src2$$reg),
--                 __ FLOAT_TYPE::single_precision, true /* is_min */);
-+                 C2_MacroAssembler::FLOAT_TYPE::single_precision, true /* is_min */);
-   %}
- 
-   ins_pipe(pipe_class_default);
-@@ -7661,7 +7661,7 @@ instruct maxD_reg_reg(fRegD dst, fRegD src1, fRegD src2, rFlagsReg cr) %{
-   ins_encode %{
-     __ minmax_fp(as_FloatRegister($dst$$reg),
-                  as_FloatRegister($src1$$reg), as_FloatRegister($src2$$reg),
--                 __ FLOAT_TYPE::double_precision, false /* is_min */);
-+                 C2_MacroAssembler::FLOAT_TYPE::double_precision, false /* is_min */);
-   %}
- 
-   ins_pipe(pipe_class_default);
-@@ -7692,7 +7692,7 @@ instruct minD_reg_reg(fRegD dst, fRegD src1, fRegD src2, rFlagsReg cr) %{
-   ins_encode %{
-     __ minmax_fp(as_FloatRegister($dst$$reg),
-                  as_FloatRegister($src1$$reg), as_FloatRegister($src2$$reg),
--                 __ FLOAT_TYPE::double_precision, true /* is_min */);
-+                 C2_MacroAssembler::FLOAT_TYPE::double_precision, true /* is_min */);
-   %}
- 
-   ins_pipe(pipe_class_default);
-@@ -8682,7 +8682,7 @@ instruct min_HF_reg(fRegF dst, fRegF src1, fRegF src2, rFlagsReg cr)
- 
-   ins_encode %{
-     __ minmax_fp($dst$$FloatRegister, $src1$$FloatRegister, $src2$$FloatRegister,
--                 __ FLOAT_TYPE::half_precision, true /* is_min */);
-+                 C2_MacroAssembler::FLOAT_TYPE::half_precision, true /* is_min */);
-   %}
-   ins_pipe(pipe_class_default);
- %}
-@@ -8712,7 +8712,7 @@ instruct max_HF_reg(fRegF dst, fRegF src1, fRegF src2, rFlagsReg cr)
- 
-   ins_encode %{
-     __ minmax_fp($dst$$FloatRegister, $src1$$FloatRegister, $src2$$FloatRegister,
--                 __ FLOAT_TYPE::half_precision, false /* is_min */);
-+                 C2_MacroAssembler::FLOAT_TYPE::half_precision, false /* is_min */);
-   %}
-   ins_pipe(pipe_class_default);
- %}
-diff --git a/src/hotspot/cpu/riscv/vm_version_riscv.cpp b/src/hotspot/cpu/riscv/vm_version_riscv.cpp
-index fb04c2723..78c18417a 100644
---- a/src/hotspot/cpu/riscv/vm_version_riscv.cpp
-+++ b/src/hotspot/cpu/riscv/vm_version_riscv.cpp
-@@ -146,8 +146,12 @@ void VM_Version::common_initialize() {
-   }
- 
-   if (FLAG_IS_DEFAULT(AvoidUnalignedAccesses)) {
-+#if defined(__wasm64__)
-+    FLAG_SET_DEFAULT(AvoidUnalignedAccesses, false);
-+#else
-     FLAG_SET_DEFAULT(AvoidUnalignedAccesses,
-       unaligned_scalar.value() != MISALIGNED_SCALAR_FAST);
-+#endif
-   }
- 
-   if (!AvoidUnalignedAccesses) {
-@@ -161,8 +165,12 @@ void VM_Version::common_initialize() {
-   // See JDK-8026049
-   // This machine has fast unaligned memory accesses
-   if (FLAG_IS_DEFAULT(UseUnalignedAccesses)) {
-+#if defined(__wasm64__)
-+    FLAG_SET_DEFAULT(UseUnalignedAccesses, true);
-+#else
-     FLAG_SET_DEFAULT(UseUnalignedAccesses,
-       (unaligned_scalar.value() == MISALIGNED_SCALAR_FAST));
-+#endif
-   }
- 
- #ifdef __riscv_ztso
-diff --git a/src/hotspot/cpu/zero/sharedRuntime_zero.cpp b/src/hotspot/cpu/zero/sharedRuntime_zero.cpp
-index 60a873ab3..b485d0de8 100644
---- a/src/hotspot/cpu/zero/sharedRuntime_zero.cpp
-+++ b/src/hotspot/cpu/zero/sharedRuntime_zero.cpp
-@@ -88,6 +88,24 @@ VMReg SharedRuntime::thread_register() {
-   return nullptr;
- }
++
+ void ICacheStubGenerator::generate_icache_flush(
+                 ICache::flush_icache_stub_t* flush_icache_stub) {
+   // Give anyone who calls this a surprise
+diff --git a/src/hotspot/cpu/aarch64/stubGenerator_aarch64.cpp b/src/hotspot/cpu/aarch64/stubGenerator_aarch64.cpp
+index b7f064b..be1e25c 100644
+--- a/src/hotspot/cpu/aarch64/stubGenerator_aarch64.cpp
++++ b/src/hotspot/cpu/aarch64/stubGenerator_aarch64.cpp
+@@ -11864,11 +11864,17 @@ void StubGenerator_generate(CodeBuffer* code, StubGenBlobId blob_id) {
+ // Define pointers to atomic stubs and initialize them to point to the
+ // code in atomic_aarch64.S.
  
 +#if defined(__wasm64__)
-+// On wasm64, function pointers are Wasm table indices rather than linear-memory
-+// addresses, so dereferencing CAST_FROM_FN_PTR(CodeBlob*, zero_stub)->entry_point()
-+// faults in the null guard page. Back Zero's unused stub blobs with zeroed data.
-+alignas(16) static char zero_empty_blob[512] = {};
-+
-+static RuntimeStub* generate_empty_runtime_stub() {
-+  return reinterpret_cast<RuntimeStub*>(zero_empty_blob);
-+}
-+
-+static SafepointBlob* generate_empty_safepoint_blob() {
-+  return reinterpret_cast<SafepointBlob*>(zero_empty_blob);
-+}
-+
-+static DeoptimizationBlob* generate_empty_deopt_blob() {
-+  return reinterpret_cast<DeoptimizationBlob*>(zero_empty_blob);
-+}
++#define DEFAULT_ATOMIC_OP(OPNAME, SIZE, RELAXED)                                \
++  aarch64_atomic_stub_t aarch64_atomic_ ## OPNAME ## _ ## SIZE ## RELAXED ## _impl \
++    = nullptr;
 +#else
- JRT_LEAF(void, zero_stub())
-   ShouldNotCallThis();
- JRT_END
-@@ -103,6 +121,7 @@ static SafepointBlob* generate_empty_safepoint_blob() {
- static DeoptimizationBlob* generate_empty_deopt_blob() {
-   return CAST_FROM_FN_PTR(DeoptimizationBlob*,zero_stub);
- }
+ #define DEFAULT_ATOMIC_OP(OPNAME, SIZE, RELAXED)                                \
+   extern "C" uint64_t aarch64_atomic_ ## OPNAME ## _ ## SIZE ## RELAXED ## _default_impl \
+     (volatile void *ptr, uint64_t arg1, uint64_t arg2);                 \
+   aarch64_atomic_stub_t aarch64_atomic_ ## OPNAME ## _ ## SIZE ## RELAXED ## _impl \
+     = aarch64_atomic_ ## OPNAME ## _ ## SIZE ## RELAXED ## _default_impl;
 +#endif
  
- void SharedRuntime::generate_deopt_blob() {
-   _deopt_blob = generate_empty_deopt_blob();
+ DEFAULT_ATOMIC_OP(fetch_add, 4, )
+ DEFAULT_ATOMIC_OP(fetch_add, 8, )
+diff --git a/src/hotspot/cpu/aarch64/templateInterpreterGenerator_aarch64.cpp b/src/hotspot/cpu/aarch64/templateInterpreterGenerator_aarch64.cpp
+index 710970d..7d0f2bb 100644
+--- a/src/hotspot/cpu/aarch64/templateInterpreterGenerator_aarch64.cpp
++++ b/src/hotspot/cpu/aarch64/templateInterpreterGenerator_aarch64.cpp
+@@ -1375,7 +1375,9 @@ address TemplateInterpreterGenerator::generate_native_entry(bool synchronized) {
+     __ ldr(r10, Address(rmethod, Method::native_function_offset()));
+     ExternalAddress unsatisfied(SharedRuntime::native_method_throw_unsatisfied_link_error_entry());
+     __ lea(rscratch2, unsatisfied);
++#if !defined(__wasm64__)
+     __ ldr(rscratch2, rscratch2);
++#endif
+     __ cmp(r10, rscratch2);
+     __ br(Assembler::NE, L);
+     __ call_VM(noreg,
 diff --git a/src/hotspot/os/posix/safefetch_static_posix.cpp b/src/hotspot/os/posix/safefetch_static_posix.cpp
-index 0e8f47fb2..f3c069752 100644
+index 0e8f47f..4eb493a 100644
 --- a/src/hotspot/os/posix/safefetch_static_posix.cpp
 +++ b/src/hotspot/os/posix/safefetch_static_posix.cpp
-@@ -31,6 +31,72 @@
+@@ -31,6 +31,74 @@
  
  #ifdef SAFEFETCH_METHOD_STATIC_ASSEMBLY
  
 +#if defined(__wasm64__)
 +// wasmos (wasm64-submilli-linux-musl): SafeFetch32 and SafeFetchN run as tiny
-+// RV64GC stubs in PROT_EXEC memory so a faulting probe delivers SIGSEGV through
-+// the RV64 fault context (wasmos docs/abi.md 12.8) instead of trapping Wasm.
++// AArch64 stubs in PROT_EXEC memory so a faulting probe delivers SIGSEGV through
++// the AArch64 fault context (wasmos docs/abi.md 12.9) instead of trapping Wasm.
 +#include <stdint.h>
 +#include <string.h>
 +#include <sys/mman.h>
++#include <sys/prctl.h>
 +#include <unistd.h>
 +
 +static address volatile _wasmos_safefetch_base = nullptr;
 +
 +static address wasmos_safefetch_page() {
 +  static address const base = []() -> address {
++    // PR_SET_DYNCODE_ARCH = 0x534d4c01, EM_AARCH64 = 183 (wasmos docs/abi.md 12.9).
++    prctl(0x534d4c01, 183UL, 0, 0, 0);
 +    static const uint32_t code[8] = {
-+      0x00052503u, // 0:  lw a0, 0(a0)   (_SafeFetch32_fault)
-+      0x00008067u, // 4:  ret
-+      0x00058513u, // 8:  mv a0, a1      (_SafeFetch32_continuation)
-+      0x00008067u, // 12: ret
-+      0x00053503u, // 16: ld a0, 0(a0)   (_SafeFetchN_fault)
-+      0x00008067u, // 20: ret
-+      0x00058513u, // 24: mv a0, a1      (_SafeFetchN_continuation)
-+      0x00008067u, // 28: ret
++      0xb9400000u, // 0:  ldr w0, [x0]   (_SafeFetch32_fault)
++      0xd65f03c0u, // 4:  ret
++      0xaa0103e0u, // 8:  mov x0, x1     (_SafeFetch32_continuation)
++      0xd65f03c0u, // 12: ret
++      0xf9400000u, // 16: ldr x0, [x0]   (_SafeFetchN_fault)
++      0xd65f03c0u, // 20: ret
++      0xaa0103e0u, // 24: mov x0, x1     (_SafeFetchN_continuation)
++      0xd65f03c0u, // 28: ret
 +    };
 +    size_t page = (size_t)sysconf(_SC_PAGESIZE);
 +    void* p = mmap(nullptr, page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
@@ -354,7 +366,6 @@ index 0e8f47fb2..f3c069752 100644
 +    memcpy(p, code, sizeof(code));
 +    int rc = mprotect(p, page, PROT_READ | PROT_EXEC);
 +    guarantee(rc == 0, "wasmos SafeFetch mprotect failed");
-+    syscall(259, (uintptr_t)p, (uintptr_t)p + sizeof(code), 0L);
 +    _wasmos_safefetch_base = (address)p;
 +    return (address)p;
 +  }();
@@ -394,131 +405,302 @@ index 0e8f47fb2..f3c069752 100644
  // SafeFetch handling, static assembly style:
  //
  // SafeFetch32 and SafeFetchN are implemented via static assembly
-@@ -61,4 +127,6 @@ bool handle_safefetch(int sig, address pc, void* context) {
+@@ -61,4 +129,6 @@ bool handle_safefetch(int sig, address pc, void* context) {
    return false;
  }
  
 +#endif // __wasm64__
 +
  #endif // SAFEFETCH_METHOD_STATIC_ASSEMBLY
-diff --git a/src/hotspot/os_cpu/linux_riscv/orderAccess_linux_riscv.hpp b/src/hotspot/os_cpu/linux_riscv/orderAccess_linux_riscv.hpp
-index 828a60357..0a17a77cf 100644
---- a/src/hotspot/os_cpu/linux_riscv/orderAccess_linux_riscv.hpp
-+++ b/src/hotspot/os_cpu/linux_riscv/orderAccess_linux_riscv.hpp
-@@ -71,7 +71,11 @@ inline void OrderAccess::cross_modify_fence_impl() {
-   // this barrier is not strictly needed. As this is emitted in runtime slow-path
-   // we will just always emit it, typically after a safepoint.
-   guarantee(VM_Version::supports_fencei_barrier(), "Linux kernel require fence.i");
+diff --git a/src/hotspot/os_cpu/linux_aarch64/atomic_linux_aarch64.S b/src/hotspot/os_cpu/linux_aarch64/atomic_linux_aarch64.S
+index 9ae19fa..5098a15 100644
+--- a/src/hotspot/os_cpu/linux_aarch64/atomic_linux_aarch64.S
++++ b/src/hotspot/os_cpu/linux_aarch64/atomic_linux_aarch64.S
+@@ -20,6 +20,7 @@
+ // or visit www.oracle.com if you need additional information or have any
+ // questions.
+ 
++#if !defined(__wasm64__)
+ #include "defs.S.inc"
+ 
+         .text
+@@ -325,3 +326,4 @@ DECLARE_FUNC(aarch64_atomic_cmpxchg_8_relaxed_default_impl):
+         .long   0
+         .popsection
+ #endif
++#endif /* !__wasm64__ */
+diff --git a/src/hotspot/os_cpu/linux_aarch64/atomic_linux_aarch64.hpp b/src/hotspot/os_cpu/linux_aarch64/atomic_linux_aarch64.hpp
+index fa1ab95..d5d4bbc 100644
+--- a/src/hotspot/os_cpu/linux_aarch64/atomic_linux_aarch64.hpp
++++ b/src/hotspot/os_cpu/linux_aarch64/atomic_linux_aarch64.hpp
+@@ -43,6 +43,64 @@
+ // 33661, template methods forget explicit local register asm
+ // vars. The problem is that register specifiers attached to local
+ // variables are ignored in any template function.
++#if defined(__wasm64__)
++
++template<size_t byte_size>
++struct Atomic::PlatformAdd {
++  template<typename D, typename I>
++  D add_then_fetch(D volatile* dest, I add_value, atomic_memory_order order) const {
++    if (order != memory_order_relaxed) {
++      FULL_MEM_BARRIER;
++    }
++    D res = __atomic_add_fetch(dest, add_value, __ATOMIC_RELAXED);
++    if (order != memory_order_relaxed) {
++      FULL_MEM_BARRIER;
++    }
++    return res;
++  }
++
++  template<typename D, typename I>
++  D fetch_then_add(D volatile* dest, I add_value, atomic_memory_order order) const {
++    return add_then_fetch(dest, add_value, order) - add_value;
++  }
++};
++
++template<size_t byte_size>
++template<typename T>
++inline T Atomic::PlatformXchg<byte_size>::operator()(T volatile* dest,
++                                                     T exchange_value,
++                                                     atomic_memory_order order) const {
++  STATIC_ASSERT(byte_size == sizeof(T));
++  if (order != memory_order_relaxed) {
++    FULL_MEM_BARRIER;
++  }
++  T res = __atomic_exchange_n(dest, exchange_value, __ATOMIC_RELAXED);
++  if (order != memory_order_relaxed) {
++    FULL_MEM_BARRIER;
++  }
++  return res;
++}
++
++template<size_t byte_size>
++template<typename T>
++inline T Atomic::PlatformCmpxchg<byte_size>::operator()(T volatile* dest,
++                                                        T compare_value,
++                                                        T exchange_value,
++                                                        atomic_memory_order order) const {
++  STATIC_ASSERT(byte_size == sizeof(T));
++  if (order != memory_order_relaxed) {
++    FULL_MEM_BARRIER;
++  }
++  __atomic_compare_exchange(dest, &compare_value, &exchange_value, /* weak */ false,
++                            __ATOMIC_RELAXED, __ATOMIC_RELAXED);
++  if (order != memory_order_relaxed) {
++    FULL_MEM_BARRIER;
++  }
++  return compare_value;
++}
++
++#else // !__wasm64__
++
+ inline uint64_t bare_atomic_fastcall(address stub, volatile void *ptr, uint64_t arg1, uint64_t arg2 = 0) {
+   register uint64_t reg0 __asm__("x0") = (uint64_t)ptr;
+   register uint64_t reg1 __asm__("x1") = arg1;
+@@ -196,6 +254,8 @@ inline T Atomic::PlatformCmpxchg<8>::operator()(T volatile* dest,
+   return atomic_fastcall(stub, dest, compare_value, exchange_value);
+ }
+ 
++#endif // __wasm64__
++
+ template<size_t byte_size>
+ struct Atomic::PlatformOrderedLoad<byte_size, X_ACQUIRE>
+ {
+diff --git a/src/hotspot/os_cpu/linux_aarch64/copy_linux_aarch64.S b/src/hotspot/os_cpu/linux_aarch64/copy_linux_aarch64.S
+index 8abf9f4..5f940d1 100644
+--- a/src/hotspot/os_cpu/linux_aarch64/copy_linux_aarch64.S
++++ b/src/hotspot/os_cpu/linux_aarch64/copy_linux_aarch64.S
+@@ -23,6 +23,7 @@
+  *
+  */
+ 
++#if !defined(__wasm64__)
+ #include "defs.S.inc"
+ 
+ s       .req    x0
+@@ -299,3 +300,4 @@ bwd_copy_drain:
+         .long   0
+         .popsection
+ #endif
++#endif /* !__wasm64__ */
+diff --git a/src/hotspot/os_cpu/linux_aarch64/icache_linux_aarch64.hpp b/src/hotspot/os_cpu/linux_aarch64/icache_linux_aarch64.hpp
+index 957be26..d5ccaf4 100644
+--- a/src/hotspot/os_cpu/linux_aarch64/icache_linux_aarch64.hpp
++++ b/src/hotspot/os_cpu/linux_aarch64/icache_linux_aarch64.hpp
+@@ -30,14 +30,26 @@
+ // modifies code, part of the processor instruction cache potentially
+ // has to be flushed.
+ 
++#if defined(__wasm64__)
++void wasmos_a64_flush_icache(address start, int nbytes);
++#endif
++
+ class ICache : public AbstractICache {
+  public:
+   static void initialize(int phase);
+   static void invalidate_word(address addr) {
++#if defined(__wasm64__)
++    wasmos_a64_flush_icache(addr, 4);
++#else
+     __builtin___clear_cache((char *)addr, (char *)(addr + 4));
++#endif
+   }
+   static void invalidate_range(address start, int nbytes) {
++#if defined(__wasm64__)
++    wasmos_a64_flush_icache(start, nbytes);
++#else
+     __builtin___clear_cache((char *)start, (char *)(start + nbytes));
++#endif
+   }
+ };
+ 
+diff --git a/src/hotspot/os_cpu/linux_aarch64/javaThread_linux_aarch64.cpp b/src/hotspot/os_cpu/linux_aarch64/javaThread_linux_aarch64.cpp
+index d4d428c..2886973 100644
+--- a/src/hotspot/os_cpu/linux_aarch64/javaThread_linux_aarch64.cpp
++++ b/src/hotspot/os_cpu/linux_aarch64/javaThread_linux_aarch64.cpp
+@@ -91,3 +91,9 @@ bool JavaThread::pd_get_top_frame(frame* fr_addr, void* ucontext, bool isInJava)
+ }
+ 
+ void JavaThread::cache_global_variables() { }
++
++#if defined(__wasm64__)
++Thread* JavaThread::aarch64_get_thread_helper() {
++  return Thread::current_or_null();
++}
++#endif
+diff --git a/src/hotspot/os_cpu/linux_aarch64/orderAccess_linux_aarch64.hpp b/src/hotspot/os_cpu/linux_aarch64/orderAccess_linux_aarch64.hpp
+index bfae8f2..3ad7924 100644
+--- a/src/hotspot/os_cpu/linux_aarch64/orderAccess_linux_aarch64.hpp
++++ b/src/hotspot/os_cpu/linux_aarch64/orderAccess_linux_aarch64.hpp
+@@ -54,7 +54,11 @@ inline void OrderAccess::fence() {
+ }
+ 
+ inline void OrderAccess::cross_modify_fence_impl() {
 +#if defined(__wasm64__)
 +  FULL_MEM_BARRIER;
 +#else
-   __asm__ volatile("fence.i" : : : "memory");
+   asm volatile("isb" : : : "memory");
 +#endif
  }
  
- #endif // OS_CPU_LINUX_RISCV_ORDERACCESS_LINUX_RISCV_HPP
-diff --git a/src/hotspot/os_cpu/linux_riscv/os_linux_riscv.cpp b/src/hotspot/os_cpu/linux_riscv/os_linux_riscv.cpp
-index 8366a7249..cd0cce4f1 100644
---- a/src/hotspot/os_cpu/linux_riscv/os_linux_riscv.cpp
-+++ b/src/hotspot/os_cpu/linux_riscv/os_linux_riscv.cpp
-@@ -56,8 +56,10 @@
- // put OS-includes here
- # include <dlfcn.h>
- # include <errno.h>
-+#if !defined(__wasm64__)
- # include <fpu_control.h>
- # include <linux/ptrace.h>
+ #endif // OS_CPU_LINUX_AARCH64_ORDERACCESS_LINUX_AARCH64_HPP
+diff --git a/src/hotspot/os_cpu/linux_aarch64/os_linux_aarch64.cpp b/src/hotspot/os_cpu/linux_aarch64/os_linux_aarch64.cpp
+index 6900283..8898b79 100644
+--- a/src/hotspot/os_cpu/linux_aarch64/os_linux_aarch64.cpp
++++ b/src/hotspot/os_cpu/linux_aarch64/os_linux_aarch64.cpp
+@@ -72,6 +72,9 @@
+ # include <pwd.h>
+ # include <poll.h>
+ # include <ucontext.h>
++#if defined(__wasm64__)
++# include <sys/prctl.h>
 +#endif
- # include <pthread.h>
- # include <signal.h>
- # include <stdio.h>
-@@ -91,20 +93,52 @@ char* os::non_memory_address_word() {
+ 
+ #define REG_FP 29
+ #define REG_LR 30
+@@ -89,20 +92,60 @@ char* os::non_memory_address_word() {
    return (char*) 0xffffffffffff;
  }
  
 +#if defined(__wasm64__)
-+// wasmos (wasm64-submilli-linux-musl): when RV64 dynamic code faults, word 3 of
-+// uc_mcontext points to uint64_t gregs[32] (pc, x1..x31) (wasmos docs/abi.md 12.8).
-+static inline uintptr_t* wasmos_rv64_gregs(const ucontext_t* uc) {
-+  return uc != nullptr ? reinterpret_cast<uintptr_t* const*>(&uc->uc_mcontext)[3] : nullptr;
++// wasmos (wasm64-submilli-linux-musl): when AArch64 dynamic code faults, word 4
++// of uc_mcontext (__reserved[1]) points to struct user_pt_regs:
++// regs[0..30] = x0..x30, regs[31] = sp, regs[32] = pc, regs[33] = pstate
++// (wasmos docs/abi.md 10.5, 12.9).
++static inline uintptr_t* wasmos_a64_regs(const ucontext_t* uc) {
++  return uc != nullptr ? reinterpret_cast<uintptr_t* const*>(&uc->uc_mcontext)[4] : nullptr;
++}
++
++__attribute__((constructor))
++static void wasmos_set_dyncode_arch_aarch64() {
++  // PR_SET_DYNCODE_ARCH = 0x534d4c01, EM_AARCH64 = 183.
++  prctl(0x534d4c01, 183UL, 0, 0, 0);
 +}
 +#endif
 +
  address os::Posix::ucontext_get_pc(const ucontext_t * uc) {
 +#if defined(__wasm64__)
-+  uintptr_t* gregs = wasmos_rv64_gregs(uc);
-+  return gregs != nullptr ? (address)gregs[0] : (address)uc->uc_mcontext.pc;
++  uintptr_t* regs = wasmos_a64_regs(uc);
++  return regs != nullptr ? (address)regs[32] : (address)uc->uc_mcontext.pc;
 +#else
-   return (address)uc->uc_mcontext.__gregs[REG_PC];
+   return (address)uc->uc_mcontext.pc;
 +#endif
  }
  
  void os::Posix::ucontext_set_pc(ucontext_t * uc, address pc) {
 +#if defined(__wasm64__)
-+  uintptr_t* gregs = wasmos_rv64_gregs(uc);
-+  if (gregs != nullptr) {
-+    gregs[0] = (uintptr_t)pc;
++  uintptr_t* regs = wasmos_a64_regs(uc);
++  if (regs != nullptr) {
++    regs[32] = (uintptr_t)pc;
 +  } else {
 +    uc->uc_mcontext.pc = (uintptr_t)pc;
 +  }
 +#else
-   uc->uc_mcontext.__gregs[REG_PC] = (intptr_t)pc;
+   uc->uc_mcontext.pc = (intptr_t)pc;
 +#endif
  }
  
  intptr_t* os::Linux::ucontext_get_sp(const ucontext_t * uc) {
 +#if defined(__wasm64__)
-+  uintptr_t* gregs = wasmos_rv64_gregs(uc);
-+  return gregs != nullptr ? (intptr_t*)gregs[2] : (intptr_t*)uc->uc_mcontext.sp;
++  uintptr_t* regs = wasmos_a64_regs(uc);
++  return regs != nullptr ? (intptr_t*)regs[31] : (intptr_t*)uc->uc_mcontext.sp;
 +#else
-   return (intptr_t*)uc->uc_mcontext.__gregs[REG_SP];
+   return (intptr_t*)uc->uc_mcontext.sp;
 +#endif
  }
  
  intptr_t* os::Linux::ucontext_get_fp(const ucontext_t * uc) {
 +#if defined(__wasm64__)
-+  uintptr_t* gregs = wasmos_rv64_gregs(uc);
-+  return gregs != nullptr ? (intptr_t*)gregs[REG_FP] : nullptr;
++  uintptr_t* regs = wasmos_a64_regs(uc);
++  return regs != nullptr ? (intptr_t*)regs[REG_FP] : nullptr;
 +#else
-   return (intptr_t*)uc->uc_mcontext.__gregs[REG_FP];
+   return (intptr_t*)uc->uc_mcontext.regs[REG_FP];
 +#endif
  }
  
  address os::fetch_frame_from_context(const void* ucVoid,
-@@ -140,8 +174,14 @@ frame os::fetch_compiled_frame_from_context(const void* ucVoid) {
+@@ -144,8 +187,14 @@ frame os::fetch_compiled_frame_from_context(const void* ucVoid) {
    // belong to the caller.
-   intptr_t* frame_fp = os::Linux::ucontext_get_fp(uc);
-   intptr_t* frame_sp = os::Linux::ucontext_get_sp(uc);
+   intptr_t* fp = os::Linux::ucontext_get_fp(uc);
+   intptr_t* sp = os::Linux::ucontext_get_sp(uc);
 +#if defined(__wasm64__)
-+  uintptr_t* gregs = wasmos_rv64_gregs(uc);
-+  address lr = gregs != nullptr ? (address)gregs[REG_LR] : nullptr;
-+  address frame_pc = lr != nullptr ? (lr - NativeInstruction::instruction_size) : nullptr;
++  uintptr_t* regs = wasmos_a64_regs(uc);
++  address lr = regs != nullptr ? (address)regs[REG_LR] : nullptr;
++  address pc = lr != nullptr ? (lr - NativeInstruction::instruction_size) : nullptr;
 +#else
-   address frame_pc = (address)(uc->uc_mcontext.__gregs[REG_LR]
+   address pc = (address)(uc->uc_mcontext.regs[REG_LR]
                           - NativeInstruction::instruction_size);
 +#endif
-   return frame(frame_sp, frame_fp, frame_pc);
+   return frame(sp, fp, pc);
  }
  
-@@ -162,16 +202,30 @@ intptr_t* os::fetch_bcp_from_context(const void* ucVoid) {
+@@ -153,7 +202,12 @@ intptr_t* os::fetch_bcp_from_context(const void* ucVoid) {
    assert(ucVoid != nullptr, "invariant");
    const ucontext_t* uc = (const ucontext_t*)ucVoid;
    assert(os::Posix::ucontext_is_interpreter(uc), "invariant");
 +#if defined(__wasm64__)
-+  uintptr_t* gregs = wasmos_rv64_gregs(uc);
-+  return gregs != nullptr ? reinterpret_cast<intptr_t*>(gregs[REG_BCP]) : nullptr;
++  uintptr_t* regs = wasmos_a64_regs(uc);
++  return regs != nullptr ? reinterpret_cast<intptr_t*>(regs[REG_BCP]) : nullptr;
 +#else
-   return reinterpret_cast<intptr_t*>(uc->uc_mcontext.__gregs[REG_BCP]);
+   return reinterpret_cast<intptr_t*>(uc->uc_mcontext.regs[REG_BCP]);
 +#endif
  }
  
  // By default, gcc always saves frame pointer rfp on this stack. This
- // may get turned off by -fomit-frame-pointer.
+@@ -169,15 +223,24 @@ intptr_t* os::fetch_bcp_from_context(const void* ucVoid) {
+ // case if the _pc is associated with a CodeBlob that has a _frame_size > 0
+ // (nmethod, runtime stub, safepoint stub, etc).
  frame os::get_sender_for_C_frame(frame* fr) {
 +#if defined(__wasm64__)
 +  return frame();
 +#else
-   return frame(fr->sender_sp(), fr->link(), fr->sender_pc());
+   address pc = fr->sender_pc();
+   CodeBlob* cb = CodeCache::find_blob(pc);
+   bool use_codeblob = cb != nullptr && cb->frame_size() > 0;
+   assert(!use_codeblob || !Interpreter::contains(pc), "should not be an interpreter frame");
+   intptr_t* sender_sp = use_codeblob ? (fr->link() + frame::metadata_words - cb->frame_size()) : fr->link();
+   return frame(sender_sp, sender_sp, fr->link(), pc, cb, true /* allow_cb_null */);
 +#endif
  }
  
@@ -528,141 +710,164 @@ index 8366a7249..cd0cce4f1 100644
 +  dummy.set_sp((intptr_t*)os::current_stack_pointer());
 +  return dummy;
 +#else
-   intptr_t **sender_sp = (intptr_t **)__builtin_frame_address(0);
-   if (sender_sp != nullptr) {
-     frame myframe((intptr_t*)os::current_stack_pointer(),
-@@ -187,6 +241,7 @@ NOINLINE frame os::current_frame() {
-     ShouldNotReachHere();
-     return frame();
+   intptr_t *fp = *(intptr_t **)__builtin_frame_address(0);
+   frame myframe((intptr_t*)os::current_stack_pointer(),
+                 (intptr_t*)fp,
+@@ -188,6 +251,7 @@ NOINLINE frame os::current_frame() {
+   } else {
+     return os::get_sender_for_C_frame(&myframe);
    }
 +#endif
  }
  
- // Utility functions
-@@ -353,6 +408,19 @@ void os::print_context(outputStream *st, const void *context) {
+ bool PosixSignals::pd_hotspot_signal_handler(int sig, siginfo_t* info,
+@@ -257,7 +321,12 @@ bool PosixSignals::pd_hotspot_signal_handler(int sig, siginfo_t* info,
+         }
+       } else if (sig == SIGILL && nativeInstruction_at(pc)->is_stop()) {
+         // A pointer to the message will have been placed in r0
++#if defined(__wasm64__)
++        uintptr_t* regs = wasmos_a64_regs(uc);
++        const char *detail_msg = regs != nullptr ? (const char *)(regs[0]) : "unknown";
++#else
+         const char *detail_msg = (const char *)(uc->uc_mcontext.regs[0]);
++#endif
+         const char *msg = "stop";
+         if (TraceTraps) {
+           tty->print_cr("trap: %s: (SIGILL)", msg);
+@@ -351,11 +420,27 @@ void os::print_context(outputStream *st, const void *context) {
  
    const ucontext_t *uc = (const ucontext_t*)context;
  
 +#if defined(__wasm64__)
-+  uintptr_t* gregs = wasmos_rv64_gregs(uc);
++  uintptr_t* regs = wasmos_a64_regs(uc);
 +  st->print_cr("Registers:");
-+  if (gregs != nullptr) {
-+    for (int r = 0; r < 32; r++) {
-+      st->print_cr("%-*.*s=" INTPTR_FORMAT, 8, 8, reg_abi_names[r], gregs[r]);
++  if (regs != nullptr) {
++    for (int r = 0; r < 31; r++) {
++      st->print_cr("R%d=" INTPTR_FORMAT, r, regs[r]);
 +    }
++    st->print_cr("SP=" INTPTR_FORMAT, regs[31]);
++    st->print_cr("PC=" INTPTR_FORMAT, regs[32]);
 +  } else {
-+    st->print_cr("pc      =" INTPTR_FORMAT, (uintptr_t)uc->uc_mcontext.pc);
-+    st->print_cr("sp      =" INTPTR_FORMAT, (uintptr_t)uc->uc_mcontext.sp);
++    st->print_cr("PC=" INTPTR_FORMAT, (uintptr_t)uc->uc_mcontext.pc);
++    st->print_cr("SP=" INTPTR_FORMAT, (uintptr_t)uc->uc_mcontext.sp);
 +  }
 +  st->cr();
 +#else
    st->print_cr("Registers:");
-   for (int r = 0; r < 32; r++) {
-     st->print_cr("%-*.*s=" INTPTR_FORMAT, 8, 8, reg_abi_names[r], (uintptr_t)uc->uc_mcontext.__gregs[r]);
-@@ -424,6 +492,7 @@ void os::print_context(outputStream *st, const void *context) {
+   for (int r = 0; r < 31; r++) {
+     st->print_cr(  "R%d=" INTPTR_FORMAT, r, (uintptr_t)uc->uc_mcontext.regs[r]);
    }
    st->cr();
- #endif // #ifndef NO_RVV_SIGCONTEXT
-+#endif // defined(__wasm64__)
++#endif
  }
  
  void os::print_register_info(outputStream *st, const void *context, int& continuation) {
-@@ -435,6 +504,19 @@ void os::print_register_info(outputStream *st, const void *context, int& continu
+@@ -367,6 +452,19 @@ void os::print_register_info(outputStream *st, const void *context, int& continu
    }
  
    const ucontext_t *uc = (const ucontext_t*)context;
 +#if defined(__wasm64__)
-+  uintptr_t* gregs = wasmos_rv64_gregs(uc);
-+  if (gregs == nullptr) {
++  uintptr_t* regs = wasmos_a64_regs(uc);
++  if (regs == nullptr) {
 +    continuation = register_count;
 +    return;
 +  }
 +  while (n < register_count) {
 +    continuation = n + 1;
-+    st->print("%-8.8s=", reg_abi_names[n]);
-+    print_location(st, gregs[n]);
++    st->print("R%-2d=", n);
++    print_location(st, regs[n]);
 +    ++n;
 +  }
 +#else
    while (n < register_count) {
      // Update continuation with next index before printing location
      continuation = n + 1;
-@@ -442,6 +524,7 @@ void os::print_register_info(outputStream *st, const void *context, int& continu
-     print_location(st, uc->uc_mcontext.__gregs[n]);
+@@ -374,6 +472,7 @@ void os::print_register_info(outputStream *st, const void *context, int& continu
+     print_location(st, uc->uc_mcontext.regs[n]);
      ++n;
    }
 +#endif
  }
  
  void os::setup_fpu() {
-@@ -463,6 +546,7 @@ static inline void atomic_copy64(const volatile void *src, volatile void *dst) {
+@@ -396,6 +495,9 @@ static inline void atomic_copy64(const volatile void *src, volatile void *dst) {
  
  extern "C" {
    int SpinPause() {
-+#if !defined(__wasm64__)
-     if (UseZihintpause) {
-       // PAUSE is encoded as a FENCE instruction with pred=W, succ=0, fm=0, rd=x0, and rs1=x0.
-       // To do: __asm__ volatile("pause " : : : );
-@@ -471,6 +555,7 @@ extern "C" {
-       __asm__ volatile(".word 0x0100000f  " : : : );
-       return 1;
-     }
++#if defined(__wasm64__)
++    return 0;
++#else
+     using spin_wait_func_ptr_t = void (*)();
+     spin_wait_func_ptr_t func = CAST_TO_FN_PTR(spin_wait_func_ptr_t, StubRoutines::aarch64::spin_wait());
+     assert(func != nullptr, "StubRoutines::aarch64::spin_wait must not be null.");
+@@ -410,6 +512,7 @@ extern "C" {
+     // - return from SpinPause
+     // So '1' always is returned.
+     return 1;
 +#endif
-     return 0;
    }
  
-diff --git a/src/hotspot/os_cpu/linux_riscv/prefetch_linux_riscv.inline.hpp b/src/hotspot/os_cpu/linux_riscv/prefetch_linux_riscv.inline.hpp
-index a2dd79544..a67ed6736 100644
---- a/src/hotspot/os_cpu/linux_riscv/prefetch_linux_riscv.inline.hpp
-+++ b/src/hotspot/os_cpu/linux_riscv/prefetch_linux_riscv.inline.hpp
-@@ -29,17 +29,21 @@
- #include "runtime/prefetch.hpp"
+   void _Copy_conjoint_jshorts_atomic(const jshort* from, jshort* to, size_t count) {
+diff --git a/src/hotspot/os_cpu/linux_aarch64/pauth_linux_aarch64.inline.hpp b/src/hotspot/os_cpu/linux_aarch64/pauth_linux_aarch64.inline.hpp
+index 0244a57..bbbabbd 100644
+--- a/src/hotspot/os_cpu/linux_aarch64/pauth_linux_aarch64.inline.hpp
++++ b/src/hotspot/os_cpu/linux_aarch64/pauth_linux_aarch64.inline.hpp
+@@ -30,6 +30,22 @@
+ 
+ inline bool pauth_ptr_is_raw(address ptr);
+ 
++#if defined(__wasm64__)
++
++inline address pauth_strip_pointer(address ptr) {
++  return ptr;
++}
++
++inline address pauth_sign_return_address(address ret_addr) {
++  return ret_addr;
++}
++
++inline address pauth_authenticate_return_address(address ret_addr) {
++  return ret_addr;
++}
++
++#else // !__wasm64__
++
+ // Write these instructions using their alternate "hint" instructions to
+ // ensure older compilers can still be used.
+ #define XPACLRI "hint #0x7;"
+@@ -76,4 +92,6 @@ inline address pauth_authenticate_return_address(address ret_addr) {
+ #undef PACIAZ
+ #undef AUTIAZ
+ 
++#endif // __wasm64__
++
+ #endif // OS_CPU_LINUX_AARCH64_PAUTH_LINUX_AARCH64_INLINE_HPP
+diff --git a/src/hotspot/os_cpu/linux_aarch64/prefetch_linux_aarch64.inline.hpp b/src/hotspot/os_cpu/linux_aarch64/prefetch_linux_aarch64.inline.hpp
+index 168a680..c103897 100644
+--- a/src/hotspot/os_cpu/linux_aarch64/prefetch_linux_aarch64.inline.hpp
++++ b/src/hotspot/os_cpu/linux_aarch64/prefetch_linux_aarch64.inline.hpp
+@@ -30,13 +30,17 @@
+ 
  
  inline void Prefetch::read (const void *loc, intx interval) {
 +#if !defined(__wasm64__)
-   if (interval >= 0 && UseZicbop) {
-     // encoding for prefetch.r
-     asm("ori zero, %0, 1" : : "r"(intptr_t(loc)+interval));
-   }
+   if (interval >= 0)
+     asm("prfm PLDL1KEEP, [%0, %1]" : : "r"(loc), "r"(interval));
 +#endif
  }
  
  inline void Prefetch::write(void *loc, intx interval) {
 +#if !defined(__wasm64__)
-   if (interval >= 0 && UseZicbop) {
-     // encoding for prefetch.w
-     asm("ori zero, %0, 3" : : "r"(intptr_t(loc)+interval));
-   }
+   if (interval >= 0)
+     asm("prfm PSTL1KEEP, [%0, %1]" : : "r"(loc), "r"(interval));
 +#endif
  }
  
- #endif // OS_CPU_LINUX_RISCV_VM_PREFETCH_LINUX_RISCV_INLINE_HPP
-diff --git a/src/hotspot/os_cpu/linux_riscv/riscv_hwprobe.cpp b/src/hotspot/os_cpu/linux_riscv/riscv_hwprobe.cpp
-index bb2996a54..798885238 100644
---- a/src/hotspot/os_cpu/linux_riscv/riscv_hwprobe.cpp
-+++ b/src/hotspot/os_cpu/linux_riscv/riscv_hwprobe.cpp
-@@ -192,6 +192,9 @@ void RiscvHwprobe::add_features_from_query_result() {
-     VM_Version::ext_C.enable_feature();
-   }
-   if (is_set(RISCV_HWPROBE_KEY_IMA_EXT_0, RISCV_HWPROBE_IMA_V)) {
-+#if defined(__wasm64__)
-+    log_debug(os, cpu)("wasm64: leaving RVV off by default so hot loops translate via Cranelift (-XX:+UseRVV remains available).");
-+#else
-     // Linux signal return bug when using vector with vlen > 128b in pre 6.8.5.
-     long major, minor, patch;
-     os::Linux::kernel_version(&major, &minor, &patch);
-@@ -204,6 +207,7 @@ void RiscvHwprobe::add_features_from_query_result() {
-     } else {
-       VM_Version::ext_V.enable_feature();
-     }
-+#endif
-   }
-   if (is_set(RISCV_HWPROBE_KEY_IMA_EXT_0, RISCV_HWPROBE_EXT_ZBA)) {
-     VM_Version::ext_Zba.enable_feature();
-diff --git a/src/hotspot/os_cpu/linux_riscv/safefetch_linux_riscv.S b/src/hotspot/os_cpu/linux_riscv/safefetch_linux_riscv.S
-index 8c325fe55..80da6ba71 100644
---- a/src/hotspot/os_cpu/linux_riscv/safefetch_linux_riscv.S
-+++ b/src/hotspot/os_cpu/linux_riscv/safefetch_linux_riscv.S
+ #endif // OS_CPU_LINUX_AARCH64_PREFETCH_LINUX_AARCH64_INLINE_HPP
+diff --git a/src/hotspot/os_cpu/linux_aarch64/safefetch_linux_aarch64.S b/src/hotspot/os_cpu/linux_aarch64/safefetch_linux_aarch64.S
+index ffffb75..fa31d5c 100644
+--- a/src/hotspot/os_cpu/linux_aarch64/safefetch_linux_aarch64.S
++++ b/src/hotspot/os_cpu/linux_aarch64/safefetch_linux_aarch64.S
 @@ -23,6 +23,7 @@
   *
   */
@@ -671,166 +876,72 @@ index 8c325fe55..80da6ba71 100644
  #include "defs.S.inc"
  
      # Support for int SafeFetch32(int* address, int defaultval);
-@@ -50,3 +51,4 @@ DECLARE_FUNC(_SafeFetchN_fault):
- DECLARE_FUNC(_SafeFetchN_continuation):
-     mv       a0, a1
-     ret
+@@ -80,3 +81,4 @@ DECLARE_FUNC(_SafeFetchN_continuation):
+         .long   0
+         .popsection
+ #endif
 +#endif /* !__wasm64__ */
-diff --git a/src/hotspot/os_cpu/linux_riscv/vm_version_linux_riscv.cpp b/src/hotspot/os_cpu/linux_riscv/vm_version_linux_riscv.cpp
-index 3c49e11c1..203b0c02a 100644
---- a/src/hotspot/os_cpu/linux_riscv/vm_version_linux_riscv.cpp
-+++ b/src/hotspot/os_cpu/linux_riscv/vm_version_linux_riscv.cpp
-@@ -31,7 +31,9 @@
+diff --git a/src/hotspot/os_cpu/linux_aarch64/threadLS_linux_aarch64.S b/src/hotspot/os_cpu/linux_aarch64/threadLS_linux_aarch64.S
+index 451c137..986a224 100644
+--- a/src/hotspot/os_cpu/linux_aarch64/threadLS_linux_aarch64.S
++++ b/src/hotspot/os_cpu/linux_aarch64/threadLS_linux_aarch64.S
+@@ -20,6 +20,7 @@
+ // or visit www.oracle.com if you need additional information or have any
+ // questions.
+ 
++#if !defined(__wasm64__)
+ #include "defs.S.inc"
+ 
+         // JavaThread::aarch64_get_thread_helper()
+@@ -76,3 +77,4 @@ DECLARE_FUNC(_ZN10JavaThread25aarch64_get_thread_helperEv):
+         .long   0
+         .popsection
+ #endif
++#endif /* !__wasm64__ */
+diff --git a/src/hotspot/os_cpu/linux_aarch64/vm_version_linux_aarch64.cpp b/src/hotspot/os_cpu/linux_aarch64/vm_version_linux_aarch64.cpp
+index 9725c6c..7b7423d 100644
+--- a/src/hotspot/os_cpu/linux_aarch64/vm_version_linux_aarch64.cpp
++++ b/src/hotspot/os_cpu/linux_aarch64/vm_version_linux_aarch64.cpp
+@@ -27,7 +27,9 @@
  #include "runtime/os.inline.hpp"
  #include "runtime/vm_version.hpp"
  
 +#if !defined(__wasm64__)
  #include <asm/hwcap.h>
 +#endif
- #include <ctype.h>
  #include <sys/auxv.h>
  #include <sys/prctl.h>
-@@ -72,6 +74,7 @@
- #define HWCAP_ISA_V  nth_bit('V' - 'A')
- #endif
  
-+#if !defined(__wasm64__)
- #define read_csr(csr)                                           \
- ({                                                              \
-         unsigned long __v;                                      \
-@@ -81,6 +84,7 @@
-                               : "memory");                      \
-         __v;                                                    \
- })
-+#endif
- 
- // prctl PR_RISCV_SET_ICACHE_FLUSH_CTX is from Linux 6.9
- #ifndef PR_RISCV_SET_ICACHE_FLUSH_CTX
-@@ -100,7 +104,11 @@
- #endif
- 
- uint32_t VM_Version::cpu_vector_length() {
-+#if defined(__wasm64__)
-+  return 16; // wasmos-rv64 VLEN is 128 bits (16 bytes)
-+#else
-   return (uint32_t)read_csr(CSR_VLENB);
-+#endif
+@@ -109,7 +111,18 @@ int VM_Version::set_and_get_current_sve_vector_length(int length) {
  }
  
- void VM_Version::setup_cpu_available_features() {
-@@ -238,6 +246,9 @@ char* VM_Version::os_uarch_additional_features() {
- 
-   FILE *f = fopen("/proc/cpuinfo", "r");
-   if (f == nullptr) {
+ void VM_Version::get_os_cpu_info() {
+-
 +#if defined(__wasm64__)
-+    satp_mode.enable_feature(VM_SV48);
-+#endif
-     return nullptr;
-   }
++  // PR_SET_DYNCODE_ARCH = 0x534d4c01, EM_AARCH64 = 183 (wasmos docs/abi.md 12.9).
++  prctl(0x534d4c01, 183UL, 0, 0, 0);
++  // WasmOS AArch64 dynamic code supports base A64, FP, Advanced SIMD, LSE
++  // atomics (compiled in hot regions), and CRC32. Cache lines and DC ZVA are
++  // 64 bytes (docs/abi.md 12.9).
++  _features = CPU_FP | CPU_ASIMD | CPU_LSE | CPU_CRC32;
++  _icache_line_size = 64;
++  _dcache_line_size = 64;
++  _zva_length = 64;
++  return;
++#else
+   uint64_t auxv = getauxval(AT_HWCAP);
+   uint64_t auxv2 = getauxval(AT_HWCAP2);
  
-@@ -259,7 +270,11 @@ char* VM_Version::os_uarch_additional_features() {
+@@ -189,6 +202,7 @@ void VM_Version::get_os_cpu_info() {
      }
+     fclose(f);
    }
-   if (mode == VM_NOTSET) {
-+#if defined(__wasm64__)
-+    mode = VM_SV48;
-+#else
-     mode = VM_MBARE;
-+#endif
-   }
-   fclose(f);
-   satp_mode.enable_feature(mode);
-diff --git a/src/hotspot/os_cpu/linux_zero/os_linux_zero.cpp b/src/hotspot/os_cpu/linux_zero/os_linux_zero.cpp
-index c9ac46185..9ae80fc61 100644
---- a/src/hotspot/os_cpu/linux_zero/os_linux_zero.cpp
-+++ b/src/hotspot/os_cpu/linux_zero/os_linux_zero.cpp
-@@ -84,7 +84,26 @@ char* os::non_memory_address_word() {
-   return (char *) -1;
++#endif // __wasm64__
  }
  
-+#if defined(__wasm64__)
-+// wasmos (wasm64-submilli-linux-musl): when RV64 dynamic code (SafeFetch or
-+// libffi) faults, word 3 of uc_mcontext points to uint64_t gregs[32] (pc,
-+// x1..x31) (wasmos docs/abi.md 12.8).
-+static inline uintptr_t* wasmos_zero_rv64_gregs(const ucontext_t* uc) {
-+  return reinterpret_cast<uintptr_t* const*>(&uc->uc_mcontext)[3];
-+}
-+#endif
-+
- address os::Posix::ucontext_get_pc(const ucontext_t* uc) {
-+#if defined(__wasm64__)
-+  uintptr_t* gregs = wasmos_zero_rv64_gregs(uc);
-+  if (gregs != nullptr) {
-+    return (address)gregs[0];
-+  }
-+  if (DecodeErrorContext) {
-+    return (address)uc->uc_mcontext.pc;
-+  }
-+  return nullptr;
-+#else
-   if (DecodeErrorContext) {
- #if defined(IA32)
-     return (address)uc->uc_mcontext.gregs[REG_EIP];
-@@ -109,13 +128,31 @@ address os::Posix::ucontext_get_pc(const ucontext_t* uc) {
- 
-   // Answer the default and hope for the best
-   return nullptr;
-+#endif
- }
- 
- void os::Posix::ucontext_set_pc(ucontext_t* uc, address pc) {
-+#if defined(__wasm64__)
-+  uintptr_t* gregs = wasmos_zero_rv64_gregs(uc);
-+  if (gregs != nullptr) {
-+    gregs[0] = (uintptr_t)pc;
-+    return;
-+  }
-+#endif
-   ShouldNotCallThis();
- }
- 
- intptr_t* os::Linux::ucontext_get_sp(const ucontext_t* uc) {
-+#if defined(__wasm64__)
-+  uintptr_t* gregs = wasmos_zero_rv64_gregs(uc);
-+  if (gregs != nullptr) {
-+    return (intptr_t*)gregs[2];
-+  }
-+  if (DecodeErrorContext) {
-+    return (intptr_t*)uc->uc_mcontext.sp;
-+  }
-+  return nullptr;
-+#else
-   if (DecodeErrorContext) {
- #if defined(IA32)
-     return (intptr_t*)uc->uc_mcontext.gregs[REG_UESP];
-@@ -140,9 +177,17 @@ intptr_t* os::Linux::ucontext_get_sp(const ucontext_t* uc) {
- 
-   // Answer the default and hope for the best
-   return nullptr;
-+#endif
- }
- 
- intptr_t* os::Linux::ucontext_get_fp(const ucontext_t* uc) {
-+#if defined(__wasm64__)
-+  uintptr_t* gregs = wasmos_zero_rv64_gregs(uc);
-+  if (gregs != nullptr) {
-+    return (intptr_t*)gregs[8];
-+  }
-+  return nullptr;
-+#else
-   if (DecodeErrorContext) {
- #if defined(IA32)
-     return (intptr_t*)uc->uc_mcontext.gregs[REG_EBP];
-@@ -167,6 +212,7 @@ intptr_t* os::Linux::ucontext_get_fp(const ucontext_t* uc) {
- 
-   // Answer the default and hope for the best
-   return nullptr;
-+#endif
- }
- 
- address os::fetch_frame_from_context(const void* ucVoid,
+ static bool read_fully(const char *fname, char *buf, size_t buflen) {
 diff --git a/src/hotspot/share/interpreter/templateTable.cpp b/src/hotspot/share/interpreter/templateTable.cpp
-index 55dd0bb8e..76a68bf7b 100644
+index 55dd0bb..76a68bf 100644
 --- a/src/hotspot/share/interpreter/templateTable.cpp
 +++ b/src/hotspot/share/interpreter/templateTable.cpp
 @@ -38,11 +38,21 @@ void templateTable_init() {
@@ -888,7 +999,7 @@ index 55dd0bb8e..76a68bf7b 100644
  
  
 diff --git a/src/hotspot/share/interpreter/templateTable.hpp b/src/hotspot/share/interpreter/templateTable.hpp
-index a08be8e83..e3473cd65 100644
+index a08be8e..e3473cd 100644
 --- a/src/hotspot/share/interpreter/templateTable.hpp
 +++ b/src/hotspot/share/interpreter/templateTable.hpp
 @@ -51,20 +51,23 @@ class Template {
@@ -922,7 +1033,7 @@ index a08be8e83..e3473cd65 100644
    bool      does_dispatch() const                { return (_flags & (1 << does_dispatch_bit)) != 0; }
    bool      calls_vm() const                     { return (_flags & (1 << calls_vm_bit     )) != 0; }
 diff --git a/src/hotspot/share/runtime/safefetch.hpp b/src/hotspot/share/runtime/safefetch.hpp
-index a1781962e..6a65e1e8f 100644
+index a178196..eb55804 100644
 --- a/src/hotspot/share/runtime/safefetch.hpp
 +++ b/src/hotspot/share/runtime/safefetch.hpp
 @@ -34,10 +34,13 @@
@@ -935,31 +1046,24 @@ index a1781962e..6a65e1e8f 100644
    // This is slower than the other methods and uses more thread stack,
    // but its safe and portable.
 +  // wasmos (__wasm64__): compiled WebAssembly faults trap without running a
-+  // signal handler, whereas RV64 code in PROT_EXEC memory delivers SIGSEGV with
-+  // editable registers (wasmos docs/abi.md 12.8), so use the RV64 SafeFetch stub.
++  // signal handler, whereas AArch64 code in PROT_EXEC memory delivers SIGSEGV with
++  // editable registers (wasmos docs/abi.md 12.9), so use the AArch64 SafeFetch stub.
    #include "safefetch_sigjmp.hpp"
    #define SAFEFETCH_METHOD_SIGSETJMP
  #else
 diff --git a/src/jdk.hotspot.agent/linux/native/libsaproc/LinuxDebuggerLocal.cpp b/src/jdk.hotspot.agent/linux/native/libsaproc/LinuxDebuggerLocal.cpp
-index bd696fd2a..391814532 100644
+index bd696fd..683a34d 100644
 --- a/src/jdk.hotspot.agent/linux/native/libsaproc/LinuxDebuggerLocal.cpp
 +++ b/src/jdk.hotspot.agent/linux/native/libsaproc/LinuxDebuggerLocal.cpp
-@@ -525,8 +525,9 @@ JNIEXPORT jlongArray JNICALL Java_sun_jvm_hotspot_debugger_linux_LinuxDebuggerLo
- #define REG_INDEX(reg)  sun_jvm_hotspot_debugger_riscv64_RISCV64ThreadContext_##reg
+@@ -513,9 +513,11 @@ JNIEXPORT jlongArray JNICALL Java_sun_jvm_hotspot_debugger_linux_LinuxDebuggerLo
+ #define REG_INDEX(reg) sun_jvm_hotspot_debugger_aarch64_AARCH64ThreadContext_##reg
  
-   regs[REG_INDEX(PC)]  = gregs.pc;
--  regs[REG_INDEX(LR)]  = gregs.ra;
-   regs[REG_INDEX(SP)]  = gregs.sp;
+   {
 +#if !defined(__wasm64__)
-+  regs[REG_INDEX(LR)]  = gregs.ra;
-   regs[REG_INDEX(R3)]  = gregs.gp;
-   regs[REG_INDEX(R4)]  = gregs.tp;
-   regs[REG_INDEX(R5)]  = gregs.t0;
-@@ -556,6 +557,7 @@ JNIEXPORT jlongArray JNICALL Java_sun_jvm_hotspot_debugger_linux_LinuxDebuggerLo
-   regs[REG_INDEX(R29)]  = gregs.t4;
-   regs[REG_INDEX(R30)]  = gregs.t5;
-   regs[REG_INDEX(R31)]  = gregs.t6;
+     int i;
+     for (i = 0; i < 31; i++)
+       regs[i] = gregs.regs[i];
 +#endif
- 
- #endif /* riscv64 */
- 
+     regs[REG_INDEX(SP)] = gregs.sp;
+     regs[REG_INDEX(PC)] = gregs.pc;
+   }

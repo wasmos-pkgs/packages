@@ -2,10 +2,10 @@
 """Cross-compile OpenJDK 27.0.1.1 (JDK) for `wasm64-submilli-linux-musl`.
 
 The JVM runtime, launcher tools, and JDK native libraries compile to WebAssembly (`wasm64`)
-using `--openjdk-target=riscv64-unknown-linux-musl --with-jvm-variants=server`. HotSpot's
-template interpreter and C1/C2 JIT emit RV64GC machine code into `PROT_EXEC` memory, which
+using `--openjdk-target=aarch64-unknown-linux-musl --with-jvm-variants=server`. HotSpot's
+template interpreter and C1/C2 JIT emit AArch64 machine code into `PROT_EXEC` memory, which
 WasmOS executes and translates into native host code via Cranelift hot regions
-(`docs/abi.md` section 12, `docs/arch.md` section 8.13).
+(`docs/abi.md` section 12.9, `docs/arch.md` section 8.16).
 """
 
 from __future__ import annotations
@@ -159,7 +159,7 @@ def configure_and_build() -> pathlib.Path:
     cmd = [
         bash,
         str(SRC / "configure"),
-        "--openjdk-target=riscv64-unknown-linux-musl",
+        "--openjdk-target=aarch64-unknown-linux-musl",
         "--with-jvm-variants=server",
         "--with-toolchain-type=clang",
         f"--with-sysroot={SYSROOT}",
