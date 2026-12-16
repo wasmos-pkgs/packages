@@ -12,8 +12,12 @@ function-table indices. `sljitConfigPre.h` names the target; `sljitNativeARM_64.
 small patch so calls to Wasm function-table indices (< DYN_BASE) use `MOVZ/MOVK + BLR`
 instead of PC-relative `BL` (which would drop their low 2 bits).
 
-Not linked with `--dyncall-may-fork`: nothing under generated code forks unless a callout
-the program installs does, and that program can link with the flag itself.
+Linked with `--dyncall-may-fork`, the libraries and both programs: `pcre2grep` runs the
+program of a callout script (`(?C"/bin/echo|...")`) with `fork`, `execv` and `waitpid` from
+inside the match, which under the JIT is under AArch64 code. The kernel lets that `fork`
+through when the module that called into the code has the flag (wasmos `docs/abi.md` section
+8.3), so the frames of `pcre2grep` and of the library below the code can unwind; `libc.so`
+needs no flag for it. The flag costs `libpcre2-8` 5 more instrumented functions of 268.
 """
 
 from __future__ import annotations
@@ -33,38 +37,6 @@ CROSS_BIN = TOOLCHAIN / "bin"
 TRIPLE = "wasm64-submilli-linux-musl"
 VERSION = "10.49"
 LIBS = ("libpcre2-8.so.0", "libpcre2-16.so.0", "libpcre2-32.so.0", "libpcre2-posix.so.3")
-
-
-# pcre2grep runs the program of a callout script (`(?C"/bin/echo|...")`) with `fork` and
-# `execv`. The callout is called from the pattern's code, which under the JIT is AArch64 code,
-# and a `fork` under dynamic code needs every loaded module linked with `--dyncall-may-fork`,
-# libc included (wasmos `docs/abi.md` section 12.6), which the published libc is not. Starting
-# a program needs no copy of the process: `posix_spawn` does the same with `SYS_spawn`
-# (section 9). `execv` does not search PATH and neither does `posix_spawn`; a program that
-# cannot be started fails the callout either way.
-#
-# Temporary: the `fork` should work. Linear SUB-2622 tracks making it work and reverting
-# this patch: drop GREP_* and the pcre2grep.c step of patch_source, and bump the revision.
-GREP_FORK = """pid = fork();
-if (pid == 0)
-  {
-  (void)execv(argsvector[0], argsvector);
-  /* Control gets here if there is an error, e.g. a non-existent program */
-  exit(1);
-  }
-else if (pid > 0)
-  {
-  (void)waitpid(pid, &result, 0);
-  }
-"""
-GREP_SPAWN = """/* wasmos: posix_spawn, not fork, so that a callout under JIT code can run it (SUB-2622). */
-if (posix_spawn(&pid, argsvector[0], NULL, NULL, argsvector, environ) != 0)
-  result = 1;
-else
-  (void)waitpid(pid, &result, 0);
-"""
-GREP_INCLUDE = "#include <sys/wait.h>\n"
-GREP_INCLUDES = "#include <sys/wait.h>\n#include <spawn.h>\nextern char **environ;\n"
 
 
 # On wasm64, C function pointers are Wasm function-table indices (< DYN_BASE = 0x1000000)
@@ -100,15 +72,6 @@ def patch_source() -> None:
             raise SystemExit("sljitNativeARM_64.c: expected one IS_COND anchor in detect_jump_type")
         sljit_arm64.write_text(arm64_text.replace(SLJIT_DETECT_OLD, SLJIT_DETECT_NEW, 1), encoding="utf-8")
 
-    grep = SRC / "src/pcre2grep.c"
-    text = grep.read_text(encoding="utf-8")
-    if "posix_spawn(" not in text:
-        for old, new in ((GREP_FORK, GREP_SPAWN), (GREP_INCLUDE, GREP_INCLUDES)):
-            if text.count(old) != 1:
-                raise SystemExit(f"pcre2grep.c: expected one {old.splitlines()[0]!r}")
-            text = text.replace(old, new)
-        grep.write_text(text, encoding="utf-8")
-
 
 def main() -> None:
     if BUILD.exists():
@@ -125,7 +88,7 @@ def main() -> None:
     env["RANLIB"] = str(CROSS_BIN / f"{TRIPLE}-ranlib")
     env["STRIP"] = strip_bin
     env["CFLAGS"] = "-O2 -fPIC -DSLJIT_HAVE_CONFIG_PRE=1"
-    env["LDFLAGS"] = "-Wl,-rpath,/usr/lib"
+    env["LDFLAGS"] = "-Wl,-rpath,/usr/lib -Wl,--dyncall-may-fork"
 
     subprocess.run(
         [
