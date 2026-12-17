@@ -72,7 +72,7 @@ def load_toolchain_manifest(manifest_path: pathlib.Path = DEFAULT_MANIFEST) -> d
             f"{manifest_path} is missing `[toolchain.digests]` pinned SHA-256 digests"
         )
     digests = {str(k): f"sha256:{normalize_sha256(str(v))}" for k, v in raw_digests.items()}
-    return {
+    result: dict[str, object] = {
         "abi_major": abi_major,
         "repo": str(tc["repo"]),
         "release": str(tc.get("release", "")).strip(),
@@ -83,6 +83,9 @@ def load_toolchain_manifest(manifest_path: pathlib.Path = DEFAULT_MANIFEST) -> d
         "rustc": str(tc["rustc"]),
         "digests": digests,
     }
+    if str(tc.get("zig", "")).strip():
+        result["zig"] = str(tc["zig"]).strip()
+    return result
 
 
 def get_abi_major(manifest_path: pathlib.Path = DEFAULT_MANIFEST) -> int:
@@ -171,7 +174,7 @@ def update_digests(manifest_path: pathlib.Path, cache_dir: pathlib.Path) -> None
     assert isinstance(tc, dict)
     repo = str(tc["repo"])
     release = str(tc.get("release", "")).strip()
-    tool_order = ("postlink", "llvm", "musl", "libcxx", "rustc")
+    tool_order = ("postlink", "llvm", "musl", "libcxx", "rustc", "zig")
 
     new_digests: list[tuple[str, str]] = []
     cache_dir.mkdir(parents=True, exist_ok=True)
@@ -259,6 +262,7 @@ def main() -> None:
     musl_tag = str(cfg["musl"])
     libcxx_tag = str(cfg["libcxx"])
     rustc_tag = str(cfg["rustc"])
+    zig_tag = str(cfg.get("zig", ""))
 
     dest = args.dest.resolve()
     cache_dir = args.cache_dir.resolve()
@@ -274,6 +278,8 @@ def main() -> None:
     if libcxx_tag:
         fetch_and_extract(repo, release or libcxx_tag, f"{libcxx_tag}-wasm64.tar.zst", cache_dir, dest, manifest_path=manifest_path)
     fetch_and_extract(repo, release or rustc_tag, f"{rustc_tag}-{hid}.tar.zst", cache_dir, dest / "rustc", manifest_path=manifest_path)
+    if zig_tag:
+        fetch_and_extract(repo, release or zig_tag, f"{zig_tag}-{hid}.tar.zst", cache_dir, dest, manifest_path=manifest_path)
 
     # Place wasmos-postlink beside clang so Clang locates it via GetProgramPath
     postlink_src = dest / "bin/wasmos-postlink"

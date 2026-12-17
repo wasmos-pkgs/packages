@@ -1,0 +1,14 @@
+[package]
+name = "zig"
+version = "0.16.0"
+rev = 0
+min_abi = 2
+kind = "runtime"
+description = "Self-hosted Zig 0.16.0 compiler, standard library, and wasm64-submilli-linux-musl C/C++ toolchain"
+license = "MIT"
+homepage = "https://ziglang.org/"
+build_deps = []
+runtime_deps = ["postlink"]
+
+[source]
+builtin = true
